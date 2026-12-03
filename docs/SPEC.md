@@ -76,10 +76,13 @@ or the bundle.
 
 ### 4.1 Setup and Settings
 - **First visit** opens a welcome page (what a session is, what setup needs),
-  then four steps: **AniList** (username; required), **Your playlist**,
-  **Shortcuts** and **Preferences** (each skippable). Each step is saved as
-  it's done or skipped, so a closed tab resumes where it was. Until AniList is
-  done and every step is settled, the session pages redirect to setup.
+  then five steps: **AniList** (username; required), **Your playlist**,
+  **Link your playlist**, **Shortcuts** and **Preferences** (each skippable).
+  Skipping **Your playlist** skips **Link your playlist** too (nothing to
+  link); importing a playlist later from the same setup brings it back. Each
+  step is saved as it's done or skipped, so a closed tab resumes where it
+  was. Until AniList is done and every step is settled, the session pages
+  redirect to setup.
 - **Public lists need only a username.** The login (client ID + implicit
   grant) appears in setup only when AniList answers that the list is private;
   otherwise it lives in Settings › AniList.
@@ -99,7 +102,9 @@ or the bundle.
 - **Upgrading:** settings carry a `defaultsVersion`. At version 3, a browser
   that already has a username and a loaded list is marked as set up (no
   setup) and shows a one-time note that the account and preferences moved to
-  Settings.
+  Settings. At version 4 (the **Link your playlist** step), a finished setup
+  is marked as having done it, so nobody is sent back to setup; a setup in
+  progress that skipped the playlist skips it too.
 
 ## 5. Architecture
 
@@ -696,6 +701,21 @@ the CommitLog?
   if asked). A manual link or unlink is never overwritten. **Unlinked is not
   a problem:** songs from shows that aren't on the AniList list stay
   unlinked and searchable, and the duplicate check still finds them by name.
+
+  **Linking is its own step, "Link your playlist",** not part of the import.
+  It follows **Your playlist** in setup, follows **Save sync** in Settings ›
+  Playlist (for that import's new songs), and opens from **Link songs…**
+  there (the whole playlist, retrying unlinked songs). It:
+  - **runs the linking passes,** in order, with their progress. Required
+    passes start by themselves (name matching against AnimeThemes); optional
+    ones are listed with their cost and wait for **Run** (also check
+    MyAnimeList). A new pass is one more entry in that list.
+  - **lists the songs that need a call:** an unlinked song with a nearest
+    guess, or a name link below the trusted level (0.8). `1` links it (or
+    keeps the link), `2` says "not it", `C` picks another song, `J`/`K` move.
+    Each decision is a manual link or unlink, so it's never asked again.
+  - **ends on an explicit OK:** "Leave the rest unlinked · Continue". Moving
+    on while a pass runs is fine; linking carries on in the background.
 
   **Where it shows:** a playlist chip (synced, out of date after 4 weeks,
   linking, or none yet) with a popover; **Your playlist** (all songs in

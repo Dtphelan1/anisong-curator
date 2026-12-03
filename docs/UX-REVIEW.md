@@ -102,10 +102,10 @@ From the "Playlist library" mockups: the playlist stops being a snapshot that
 each import overwrites and becomes songs that persist across imports, each
 linked to its show and OP/ED.
 - [x] **Import with a diff:** add a file or paste, see new / missing /
-  renamed / your adds confirmed / unchanged, watch the new songs link to
-  shows, then **Save sync**. **Undo last sync** puts back the previous
-  version. The same component serves setup ("Your playlist", no diff) and
-  Settings ("Re-sync").
+  renamed / your adds confirmed / unchanged, then **Save sync**. **Undo last
+  sync** puts back the previous version. The same component serves setup
+  ("Your playlist", no diff) and Settings ("Re-sync"). Linking the songs is
+  the next step (see "Link your playlist").
 - [x] **Order you can trust:** only an ordered import (a Mac export in
   playlist order) sets the order; an iPhone re-sync keeps it and appends new
   songs. Confirmed adds go to the end at once.
@@ -120,10 +120,28 @@ linked to its show and OP/ED.
   linking, or none yet, with a popover.
 - [x] **Duplicate check by theme:** a playlist song linked to the same OP/ED
   counts even under a translated title ("linked to this song").
-- [ ] **Wire-up** in the app shell: the header chip, the page's route,
+- [x] **Wire-up** in the app shell: the header chip, the page's route,
   Settings → Playlist, setup's playlist step, and "suggest last show" in the
   anime page's quick start.
 - [ ] *(Optional)* ▶ preview on a playlist row (one iTunes lookup, on demand).
+
+## Link your playlist ✅
+Linking used to happen silently inside the import. It's now its own point of
+control, because the misses are where the user's judgement matters.
+- [x] **A setup step** after "Your playlist" (five steps now); skipped
+  automatically when the playlist is.
+- [x] **The same step after a re-sync** (just the new songs) and from **Link
+  songs…** in Settings › Playlist (the whole playlist).
+- [x] **Passes with progress:** name matching runs by itself; "Also check
+  MyAnimeList" waits for **Run**. Built so a later pass (looking unlinked
+  songs up on Apple Music for their Japanese names) slots in.
+- [x] **Needs your call:** nearest guesses and weak name links, one key each
+  (`1` link, `2` not it, `C` pick another song, `J`/`K`). Decisions stick.
+- [x] **"Leave the rest unlinked"** as the explicit way on, with the reminder
+  that unlinked is fine.
+- [ ] **Hide weak "nearest" guesses:** a guess that only shares a few letters
+  (e.g. an English title against romaji) is noise. Needs a floor in the
+  linker, not the UI.
 
 ## Batch B: faster, safer decisions
 - [ ] **Undo toast** after each decision ("Kept *Hologram* (held back) ·
