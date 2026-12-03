@@ -139,6 +139,13 @@ control, because the misses are where the user's judgement matters.
   (`1` link, `2` not it, `C` pick another song, `J`/`K`). Decisions stick.
 - [x] **"Leave the rest unlinked"** as the explicit way on, with the reminder
   that unlinked is fine.
+- [x] **Cast a wider net: search all of AnimeThemes.** Songs are often found
+  independently of the show, so linking no longer stops at the watch list. A
+  second pass (on by default) looks each still-unlinked song up in the whole
+  catalogue, by title and then by artist, under the same matching rules.
+  Links to shows off the list say "not on your AniList list"; they help the
+  duplicate check but not the anime picker's coverage. The song picker can
+  search the whole catalogue too.
 - [ ] **Hide weak "nearest" guesses:** a guess that only shares a few letters
   (e.g. an English title against romaji) is noise. Needs a floor in the
   linker, not the UI.

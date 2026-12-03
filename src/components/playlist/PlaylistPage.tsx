@@ -4,7 +4,7 @@ import { displayTitle } from '../../lib/anilist';
 import { normalize } from '../../lib/matcher';
 import { themeKey } from '../../lib/matching';
 import { watchKey, type LinkHit, type PlaylistItem } from '../../lib/playlistLibrary';
-import { hitLabel, slugLabel, usePlaylistLibrary, useThemeLookups } from '../../lib/usePlaylistLibrary';
+import { hitLabel, offListNote, slugLabel, usePlaylistLibrary, useThemeLookups } from '../../lib/usePlaylistLibrary';
 import { isTyping, mmss, ShowCover } from '../review/common';
 import { addsState } from './PlaylistChip';
 import { ThemePicker, themeEntries, type ThemeEntry } from './ThemePicker';
@@ -252,6 +252,7 @@ const VIA: Record<string, string> = {
   'add-log': 'Added by the app from your review',
   exact: 'Same track as a match you reviewed',
   fuzzy: 'Matched by name: title and artist (or the show) agree',
+  catalog: 'Found by searching all of AnimeThemes: title and artist (or the show) agree',
   manual: 'Linked by you',
 };
 
@@ -289,11 +290,13 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
               {hitShow && <ShowCover show={hitShow} size="lg" />}
               <div>
                 <h3>{hitLabel(hit, showsById)}</h3>
-                {hitTheme && <div className="small">{hitTheme.songTitle} · {hitTheme.artists.join(', ')}</div>}
+                {hitTheme
+                  ? <div className="small">{hitTheme.songTitle} · {hitTheme.artists.join(', ')}</div>
+                  : hit.offList?.song && <div className="small">{hit.offList.song}{hit.offList.artists?.length ? ` · ${hit.offList.artists.join(', ')}` : ''}</div>}
                 {linked.hits.length > 1 && <div className="muted small">Also {linked.hits.slice(1).map((h) => hitLabel(h, showsById)).join(', ')}</div>}
               </div>
             </div>
-            <p className="muted small">{VIA[linked.via]}{linked.via === 'fuzzy' ? ` · ${Math.round(linked.confidence * 100)}%` : ''}</p>
+            <p className="muted small">{VIA[linked.via]}{linked.via === 'fuzzy' || linked.via === 'catalog' ? ` · ${Math.round(linked.confidence * 100)}%` : ''}</p>
             <div className="pl-actions-row">
               <button className="btn-line" onClick={() => setPicking(!picking)}>Change link…</button>
               <button className="link" onClick={() => onLink(null)}>Unlink</button>
@@ -309,7 +312,7 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
                 <button className="btn-primary" onClick={() => { const { confidence: _c, ...h } = nearest; onLink(h); }}>Link to this <kbd>L</kbd></button>
               </div>
             </>
-          ) : <p className="muted small">{l.manual ? 'You unlinked it.' : 'No show on your AniList list has a song like this.'}</p>
+          ) : <p className="muted small">{l.manual ? 'You unlinked it.' : 'Neither your AniList list nor a search of all of AnimeThemes found a song like this.'}</p>
         )}
       </div>
 
@@ -321,8 +324,17 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
       <div className="pl-actions-row">
         <a className="btn-line" href={yt} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 36, padding: '0 12px', borderRadius: 8, textDecoration: 'none' }}>YouTube ↗</a>
       </div>
-      {!linked && <p className="muted small">Unlinked is fine. Songs from shows that aren't on your AniList list stay unlinked, and the duplicate check still finds them by name.</p>}
-      {linked && hitShow && (
+      {!linked && <p className="muted small">Unlinked is fine. Insert songs, film songs and songs that aren't from an anime have no OP/ED to link to, and the duplicate check still finds them by name.</p>}
+      {linked && hit && offListNote(hit, showsById) && (
+        <div className="small">
+          <b>What this link does</b>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+            <li>A review that finds {hit.offList!.title}'s {slugLabel(hit.slug)} sends it to <b>Already have</b>, even under another title.</li>
+            <li>The show isn't on your AniList list, so it doesn't count toward the anime picker or “suggest last show”.</li>
+          </ul>
+        </div>
+      )}
+      {linked && hitShow && !offListNote(hit!, showsById) && (
         <div className="small">
           <b>What this link does</b>
           <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>

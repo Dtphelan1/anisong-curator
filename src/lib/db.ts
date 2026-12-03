@@ -4,6 +4,7 @@ import type { ThemeCache } from './themes';
 import type { MatchResult } from './matching';
 import type { ParseResult, PlaylistRow, SortDetection } from './playlistImport';
 import type { AddedRecord } from './dedupe';
+import type { CatalogCacheEntry } from './catalogSearch';
 import { appendAdds, itemsAsRows, planImport, type PlaylistItem, type PlaylistMeta } from './playlistLibrary';
 
 export type DecisionValue = 'keep' | 'skip' | 'later';
@@ -79,6 +80,8 @@ export class CuratorDB extends Dexie {
   playlistItems!: EntityTable<PlaylistItem, 'id'>;
   /** The library before the last import, for Undo sync (one kept). */
   playlistImports!: EntityTable<PlaylistUndo, 'id'>;
+  /** AnimeThemes catalogue searches (the "Search all of AnimeThemes" linking pass), by normalized query. */
+  catalogQueries!: EntityTable<CatalogCacheEntry, 'q'>;
 
   constructor(name = 'anisong-curator') {
     super(name);
@@ -111,6 +114,10 @@ export class CuratorDB extends Dexie {
       const { items, meta } = migrateToLibrary(latest, added);
       if (items.length) await tx.table('playlistItems').bulkPut(items);
       if (meta) await tx.table('meta').put({ key: PLAYLIST_META, value: meta });
+    });
+    // v6: cached AnimeThemes catalogue searches. A cache: safe to clear.
+    this.version(6).stores({
+      catalogQueries: 'q, at',
     });
   }
 }

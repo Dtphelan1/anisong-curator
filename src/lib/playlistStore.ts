@@ -5,8 +5,9 @@
 import type { Show, ThemeLookup } from '../types';
 import { db as defaultDb, loadShows, PLAYLIST_META, themeCache, type CuratorDB, type PlaylistUndo } from './db';
 import { parsePlaylist, type ParseResult } from './playlistImport';
+import { catalogLink, catalogLookup, type CatalogMapping } from './catalogSearch';
 import {
-  appendAdds, computeStatus, linkItem, needsLink, planImport, removeAdds, setManualLink,
+  appendAdds, computeStatus, idsOf, isManual, linkItem, needsLink, planImport, removeAdds, setManualLink,
   type AppAdd, type ImportEvent, type ImportPreview, type LinkHit, type LinkProgress, type LinkScope,
   type PlaylistItem, type PlaylistMeta, type PlaylistStatus,
 } from './playlistLibrary';
@@ -86,6 +87,12 @@ export interface PlaylistLibrary {
   canUndo(): Promise<boolean>;
   /** Link songs to themes (tiers: add log, reviewed matches, names). Progress via linkingState. */
   link(opts?: LinkOptions): Promise<void>;
+  /**
+   * Search all of AnimeThemes for songs still unlinked (not manual): title,
+   * then artist. Writes catalogue links (or better guesses). `only` limits it
+   * to some items, e.g. a re-sync's new songs.
+   */
+  catalogLink(opts?: { only?: ReadonlySet<string> | null; onProgress?: (done: number, total: number) => void; fetchImpl?: typeof fetch }): Promise<{ linked: number; searched: number }>;
   /** Link in memory (for a preview, before saving). */
   linkPreview(items: PlaylistItem[], onProgress?: (p: LinkProgress) => void): Promise<PlaylistItem[]>;
   setLink(itemId: string, hit: LinkHit | null): Promise<void>;
@@ -201,6 +208,35 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
       return running;
     },
 
+    async catalogLink({ only = null, onProgress, fetchImpl } = {}) {
+      const list = new Map((await loadShows(database)).shows.map((s) => [s.anilistId, s]));
+      const todo = (await getItems()).filter((it) => catalogTarget(it) && (!only || only.has(it.id)));
+      let linked = 0;
+      onProgress?.(0, todo.length);
+      for (const [i, it] of todo.entries()) {
+        let m: CatalogMapping;
+        try {
+          m = await catalogLookup({ position: it.position + 1, title: it.title, artist: it.artist, album: it.album, durationMs: it.durationMs }, list, { database, fetchImpl });
+        } catch (e) {
+          // One failed search shouldn't stop the rest; the next run retries (failures aren't cached).
+          lastError = (e as Error).message;
+          onProgress?.(i + 1, todo.length);
+          continue;
+        }
+        const link = catalogLink(it.link, m);
+        if (link) {
+          await database.transaction('rw', database.playlistItems, async () => {
+            const cur = await database.playlistItems.get(it.id);
+            // Skip items changed meanwhile (a manual link, a re-import, the watch-list linker).
+            if (cur && JSON.stringify(cur.link) === JSON.stringify(it.link)) await database.playlistItems.put({ ...cur, link, anilistIds: idsOf(link) });
+          });
+          if (link.state === 'linked') linked++;
+        }
+        onProgress?.(i + 1, todo.length);
+      }
+      return { linked, searched: todo.length };
+    },
+
     async linkPreview(items, onProgress) {
       const shows = (await loadShows(database)).shows;
       if (!shows.length) return items;
@@ -249,6 +285,11 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
     },
   };
   return lib;
+}
+
+/** Songs the catalogue pass looks at: unlinked by the linker (not by you). */
+export function catalogTarget(it: PlaylistItem): boolean {
+  return it.link?.state === 'unlinked' && !isManual(it.link);
 }
 
 const RANK: Record<LinkScope, number> = { new: 0, unlinked: 1, all: 2 };

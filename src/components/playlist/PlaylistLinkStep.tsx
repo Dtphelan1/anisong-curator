@@ -181,7 +181,7 @@ export function PlaylistLinkStep({ variant, shows, focus = null, scope = 'new', 
           </ul>
         )}
         <p className="muted small">
-          Unlinked is fine: songs from shows that aren't on your AniList list stay unlinked, and the duplicate check still finds them by name.
+          Unlinked is fine: insert songs, film songs and songs that aren't from an anime have no OP/ED to link to, and the duplicate check still finds them by name.
           You can link any song later from <b>Your playlist</b>.
         </p>
       </section>

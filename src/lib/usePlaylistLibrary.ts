@@ -111,9 +111,23 @@ export function slugLabel(slug: string | null): string {
   return themeLabel({ kind, sequence: Number(m[2]) || 0, slug });
 }
 
-/** "Oshi no Ko · Ending 1", or the bare key when the show isn't known. */
+/** Where an off-list show stands relative to the AniList list. */
+export function offListNote(hit: LinkHit, shows: Map<number, Show>): string | null {
+  if (!hit.offList) return null;
+  const listed = hit.anilistId !== null ? shows.get(hit.anilistId) : undefined;
+  // Added to the list since it was linked: label it like any other.
+  if (listed && listed.status !== 'PLANNING') return null;
+  return listed || hit.offList.planned ? 'on your Planning list' : 'not on your AniList list';
+}
+
+/**
+ * "Oshi no Ko · Ending 1"; for a show off the list, "Sword Art Online ·
+ * Opening 1 · not on your AniList list"; the bare slug when nothing names it.
+ */
 export function hitLabel(hit: LinkHit, shows: Map<number, Show>): string {
   const show = hit.anilistId !== null ? shows.get(hit.anilistId) : undefined;
+  const note = offListNote(hit, shows);
+  if (hit.offList && (note || !show)) return [hit.offList.title, slugLabel(hit.slug), note].filter(Boolean).join(' · ');
   if (!show) return hit.slug ? slugLabel(hit.slug) : 'a song not on your list';
   return `${displayTitle(show)} · ${slugLabel(hit.slug)}`;
 }

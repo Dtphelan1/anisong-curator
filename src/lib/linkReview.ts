@@ -28,7 +28,7 @@ export function attentionItems(items: PlaylistItem[], only: ReadonlySet<string> 
     if (l.state === 'unlinked' && l.nearest) {
       const { confidence, ...hit } = l.nearest;
       out.push({ item: it, kind: 'guess', hit, confidence });
-    } else if (l.state === 'linked' && l.via === 'fuzzy' && l.confidence < LINK_TRUSTED && l.hits[0]) {
+    } else if (l.state === 'linked' && (l.via === 'fuzzy' || l.via === 'catalog') && l.confidence < LINK_TRUSTED && l.hits[0]) {
       out.push({ item: it, kind: 'weak', hit: l.hits[0], confidence: l.confidence });
     }
   }
@@ -52,7 +52,7 @@ export function linkSummary(items: PlaylistItem[], only: ReadonlySet<string> | n
   return {
     total: list.length,
     linked: linked.length,
-    trusted: linked.filter((i) => i.link?.state === 'linked' && (i.link.via !== 'fuzzy' || i.link.confidence >= LINK_TRUSTED)).length,
+    trusted: linked.filter((i) => i.link?.state === 'linked' && ((i.link.via !== 'fuzzy' && i.link.via !== 'catalog') || i.link.confidence >= LINK_TRUSTED)).length,
     unlinked: list.filter((i) => i.link?.state === 'unlinked').length,
     pending: list.filter((i) => !i.link).length,
     shows: new Set(linked.flatMap((i) => i.anilistIds)).size,

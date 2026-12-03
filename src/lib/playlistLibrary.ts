@@ -37,9 +37,29 @@ export interface LinkHit {
   themeKey: string;
   anilistId: number | null;
   slug: string | null;
+  /**
+   * Set when the show isn't on the AniList list (or only as Planning): what
+   * labels need, since the list can't name it. Found by searching all of
+   * AnimeThemes. Counts for duplicate checks, not for coverage or "suggest
+   * last show".
+   */
+  offList?: OffListShow;
 }
 
-export type LinkVia = 'add-log' | 'exact' | 'fuzzy' | 'manual';
+export interface OffListShow {
+  /** The show's title on AnimeThemes (romaji). */
+  title: string;
+  format: string | null;
+  year: number | null;
+  /** On the AniList list as Planning, rather than not on it at all. */
+  planned?: boolean;
+  /** The song, for the label's detail line. */
+  song?: string | null;
+  artists?: string[];
+}
+
+/** 'catalog': found by searching all of AnimeThemes (the show may not be on the AniList list). */
+export type LinkVia = 'add-log' | 'exact' | 'fuzzy' | 'manual' | 'catalog';
 
 export type ItemLink =
   | { state: 'linked'; via: LinkVia; hits: LinkHit[]; confidence: number; at: number; v: number }
@@ -345,6 +365,10 @@ export const isManual = (link: ItemLink | null) => !!link && (link.state === 'li
 export function needsLink(it: PlaylistItem, scope: LinkScope): boolean {
   if (isManual(it.link)) return false;
   if (!it.link) return true;
+  // The watch-list linker can't reproduce a catalogue link (its show may not
+  // be on the list), so only a full relink touches one; the catalogue pass,
+  // which runs after it, finds it again from its cache.
+  if (it.link.state === 'linked' && it.link.via === 'catalog') return scope === 'all';
   if (it.link.v < LINKER_VERSION) return true;
   if (it.link.state === 'linked' && it.link.via === 'add-log') return it.link.hits.some((h) => h.anilistId === null);
   if (scope === 'all') return true;
@@ -476,7 +500,8 @@ export function coverage(items: PlaylistItem[], themeCounts: Map<number, number>
   for (const it of items) {
     if (it.link?.state !== 'linked' || it.link.confidence < LINK_TRUSTED) continue;
     for (const h of it.link.hits) {
-      if (h.anilistId === null) continue;
+      // Coverage is about the shows you watched: off-list links don't count.
+      if (h.anilistId === null || h.offList) continue;
       const s = linked.get(h.anilistId) ?? new Set<string>();
       s.add(h.slug ?? h.themeKey);
       linked.set(h.anilistId, s);
@@ -528,6 +553,8 @@ export function suggestLastShow(items: PlaylistItem[], shows: Show[], ordered = 
   for (const it of sorted) {
     if (it.link?.state !== 'linked' || it.link.confidence < LINK_TRUSTED) continue;
     for (const h of it.link.hits) {
+      // A song from a show you didn't watch says nothing about where you left off.
+      if (h.offList) continue;
       const show = h.anilistId !== null ? byId.get(h.anilistId) : undefined;
       if (!show) continue;
       support.set(show.anilistId, (support.get(show.anilistId) ?? 0) + 1);

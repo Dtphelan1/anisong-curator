@@ -8,7 +8,7 @@
  * the library, and reports progress.
  */
 import type { LinkScope, PlaylistItem } from './playlistLibrary';
-import { linkingState, type PlaylistLibrary } from './playlistStore';
+import { catalogTarget, linkingState, type PlaylistLibrary } from './playlistStore';
 
 export interface PassProgress {
   done: number;
@@ -69,4 +69,31 @@ export const malPass: LinkPass = {
   run: ({ lib, onProgress }) => withLinkProgress(onProgress, () => lib.link({ scope: 'unlinked', jikan: true })),
 };
 
-export const DEFAULT_PASSES: LinkPass[] = [themesPass, malPass];
+/** Seconds per AnimeThemes request at its rate budget (80/min), times ~1.5 requests per song. */
+const CATALOG_SECONDS_PER_SONG = 1.2;
+
+const catalogTargets = (items: PlaylistItem[], focus: ReadonlySet<string> | null) =>
+  items.filter((it) => catalogTarget(it) && (!focus || focus.has(it.id)));
+
+/**
+ * Songs aren't only from shows on the watch list: search all of AnimeThemes
+ * for what's still unlinked (title, then artist), judged by the same rules.
+ * Links to shows not on the list say so.
+ */
+export const catalogPass: LinkPass = {
+  id: 'catalog',
+  label: 'Search all of AnimeThemes',
+  detail: 'For songs from shows that aren’t on your AniList list · 1–2 AnimeThemes requests per song, remembered for next time',
+  optional: false,
+  estimate: ({ items, focus }) => {
+    const n = catalogTargets(items, focus).length;
+    if (!n) return null;
+    const s = Math.round(n * CATALOG_SECONDS_PER_SONG);
+    return `about ${s < 90 ? `${Math.max(s, 5)} s` : `${Math.round(s / 60)} min`} for ${n} song${n === 1 ? '' : 's'}`;
+  },
+  run: async ({ lib, focus, onProgress }) => {
+    await lib.catalogLink({ only: focus, onProgress: (done, total) => onProgress({ done, total, label: 'Searching all of AnimeThemes' }) });
+  },
+};
+
+export const DEFAULT_PASSES: LinkPass[] = [themesPass, catalogPass, malPass];

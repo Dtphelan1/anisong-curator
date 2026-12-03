@@ -695,12 +695,36 @@ the CommitLog?
   **added, not seen**. The order is labelled "in playlist order" or "in
   import order".
 
-  **Linking** (no iTunes requests): the add log (exact), reviewed catalog
-  matches (exact), then the §9.5 name matching against the themes of every
-  show on the list (≈ one AnimeThemes call per 50 shows, cached; Jikan only
-  if asked). A manual link or unlink is never overwritten. **Unlinked is not
-  a problem:** songs from shows that aren't on the AniList list stay
-  unlinked and searchable, and the duplicate check still finds them by name.
+  **Linking** (no iTunes requests) runs as passes, in order. A manual link or
+  unlink is never overwritten.
+  1. **The watch list:** the add log (exact), reviewed catalog matches
+     (exact), then the §9.5 name matching against the themes of every show on
+     the list (≈ one AnimeThemes call per 50 shows, cached; Jikan only if
+     asked).
+  2. **All of AnimeThemes** (on by default in setup and after a re-sync).
+     Playlists hold songs heard anywhere, not only from shows on the watch
+     list, so each song still unlinked is looked up in the whole catalogue:
+     a title search (`animethemePagination(search:)`, which tolerates
+     spelling differences), then, if nothing is accepted, the artist's songs
+     (`artistPagination(search:)`). That's 1–2 requests per song at
+     AnimeThemes' rate budget, and searches are cached for 30 days. The
+     search only proposes candidates: each result is judged by the same name
+     matching as pass 1, so the acceptance thresholds and check-me caps are
+     identical, and title-only junk ("Comedy" → some "Love Comedy" ending) is
+     rejected. A link to a show that isn't on the list (or is only on
+     Planning) is labelled so ("Sword Art Online · Opening 1 · not on your
+     AniList list"). It **counts for duplicate checks** (a song you own is a
+     song you own) but **not for coverage or the last-show suggestion**,
+     which are about what you watched. Pass 1 leaves these links alone
+     except on a full relink, after which pass 2 finds them again from its
+     cache. The theme picker can search all of AnimeThemes too.
+  3. **Apple Music lookup** (planned, optional): an English-titled song
+     looked up in the US store and then by the same id in the Japan store,
+     for its Japanese name. Not built.
+
+  **Unlinked is not a problem:** insert songs, film songs and songs that
+  aren't from an anime have no OP/ED to link to; they stay unlinked and
+  searchable, and the duplicate check still finds them by name.
 
   **Check-me links.** Name matching needs the title and, normally, the artist
   (or the show named in the title or album). Three rules catch songs that
@@ -738,7 +762,8 @@ the CommitLog?
   Playlist (for that import's new songs), and opens from **Link songs…**
   there (the whole playlist, retrying unlinked songs). It:
   - **runs the linking passes,** in order, with their progress. Required
-    passes start by themselves (name matching against AnimeThemes); optional
+    passes start by themselves (name matching against the watch list, then
+    all of AnimeThemes); optional
     ones are listed with their cost and wait for **Run** (also check
     MyAnimeList). A new pass is one more entry in that list.
   - **lists the songs that need a call:** an unlinked song with a nearest
