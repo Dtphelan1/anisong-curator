@@ -105,13 +105,13 @@ export function QueuePanel({ items, entries, allEntries, order, currentKey, onPi
             <button key={r.key} ref={(el) => { if (el) rowEls.current.set(r.key, el); else rowEls.current.delete(r.key); }}
               className={`qrow ${view.groupByAnime ? 'grouped' : ''} ${r.key === currentKey ? 'current' : ''}`}
               onClick={() => onPick(r.key)} aria-current={r.key === currentKey ? 'true' : undefined}>
-              <span className={`qmark ${mk.cls}`} title={mk.title}>{mk.glyph}</span>
+              <span className={`qmark ${mk.cls}`} title={mk.title} role="img" aria-label={mk.title}>{mk.glyph}</span>
               <span className="qslug">{it.theme.slug}</span>
               <span className="qtitle">
                 {it.theme.songTitle ?? 'Unknown title'}
                 {!view.groupByAnime && <span className="qshow"> · {e?.anime}</span>}
               </span>
-              <span className={`dot tone-${STATE_TONE[state]}`} title={STATE_TEXT[state]} aria-label={STATE_TEXT[state]} />
+              <span className={`dot tone-${STATE_TONE[state]}`} title={STATE_TEXT[state]} role="img" aria-label={STATE_TEXT[state]} />
             </button>
           );
         })}

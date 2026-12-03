@@ -20,7 +20,8 @@ export function SongHead({ item, pill }: { item: ReviewItem; pill: React.ReactNo
       <ShowCover show={item.show} size="lg" />
       <div className="song-head-text">
         <span className="song-show">{displayTitle(item.show)}</span>
-        <h2 className="song-label">{themeLabel(item.theme)}</h2>
+        {/* Focused after a decision (tabIndex -1: programmatic only), so a screen reader starts at the new song. */}
+        <h2 className="song-label" tabIndex={-1}>{themeLabel(item.theme)}</h2>
       </div>
       {pill}
     </div>

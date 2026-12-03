@@ -102,7 +102,7 @@ export function WatchOnAnimeThemes({ item }: { item: ReviewItem }) {
 /** ▶/■ for a preview, through the shared sampler (one plays at a time, the card's player included). */
 function SampleButton({ url, label }: { url: string | null; label: string }) {
   const playing = usePlayingSample();
-  if (!url) return <span className="sample sample-none" title="No preview">–</span>;
+  if (!url) return <span className="sample sample-none" title="No preview" role="img" aria-label="No preview">–</span>;
   const on = playing === url;
   return (
     <button className={`sample ${on ? 'on' : ''}`} onClick={() => toggleSample(url)} aria-pressed={on} aria-label={`${on ? 'Stop' : 'Play'} preview of ${label}`}>

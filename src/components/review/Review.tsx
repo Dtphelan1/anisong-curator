@@ -20,7 +20,7 @@ import { useDecisions, useItunesThrottle, useMatching, type ReviewItem } from '.
 import { useStoreNames } from '../../lib/useStoreNames';
 import { AddToPlaylistView } from './AddToPlaylistView';
 import { HaveCard, HaveQueue } from './AlreadyHaveView';
-import { isTyping, matchState } from './common';
+import { isTyping, matchState, STATE_TEXT } from './common';
 import { QueuePanel } from './QueuePanel';
 import { PhaseBar, ReviewHeader } from './ReviewHeader';
 import { SongCard, type CardShared } from './SongCard';
@@ -164,12 +164,33 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     if (window.matchMedia('(max-width: 899px)').matches) mainRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [pass, setCurrent]);
   const step = useCallback((dir: 1 | -1) => goTo(stepKey(order, activeKey, dir)), [goTo, order, activeKey]);
-  /** After a decision: the next undecided song in the visible order; if the view has none left, anywhere in this pass. */
-  const nextUndecided = useCallback((justDecided: Set<string>) => {
+  /** After a decision: the next undecided song in the visible order; if the view has none left, anywhere in this pass. Returns where it went. */
+  const nextUndecided = useCallback((justDecided: Set<string>): string | null => {
     const undecided = (k: string) => !decisions.has(k) && !justDecided.has(k);
     const k = nextUndecidedKey(order, activeKey, undecided) ?? (phase === 'review' ? passes.review : passes.have).find((x) => x !== activeKey && undecided(x)) ?? null;
-    if (k) goTo(k); else step(1);
-  }, [decisions, order, activeKey, phase, passes, goTo, step]);
+    const to = k ?? stepKey(order, activeKey, 1);
+    goTo(to);
+    return to;
+  }, [decisions, order, activeKey, phase, passes, goTo]);
+
+  // ---- Screen readers: one polite live region, and focus back on the song after a decision ----
+  const [announce, setAnnounce] = useState('');
+  /** Same text twice still announces (a trailing no-break space makes it a change). */
+  const say = useCallback((text: string) => setAnnounce((prev) => (prev === text ? `${text} ` : text)), []);
+  const describe = useCallback((key: string | null) => {
+    const it = key ? byKey.get(key) : undefined;
+    return it ? `${songName(it)}, ${themeLabel(it.theme)} of ${displayTitle(it.show)}` : null;
+  }, [byKey]);
+  const focusSong = useCallback(() => {
+    // After the new song has rendered: its heading, so a screen reader starts there.
+    setTimeout(() => mainRef.current?.querySelector<HTMLElement>('.song-label')?.focus({ preventScroll: true }), 0);
+  }, []);
+  /** "Kept Hologram. Next: Kaikai Kitan, Opening 1 of Jujutsu Kaisen." */
+  const announceDecision = useCallback((what: string, from: string, to: string | null) => {
+    const next = to && to !== from ? describe(to) : null;
+    say(next ? `${what}. Next: ${next}` : `${what}.`);
+    focusSong();
+  }, [describe, say, focusSong]);
   const goPhase = useCallback((ph: Phase) => {
     setSession((s) => {
       const cur = { ...s.current };
@@ -190,6 +211,16 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const decision = item ? decisions.get(item.key) : undefined;
   const hit = item ? hits.get(item.key) : undefined;
   const state = item ? matchState(match, status.get(item.key)) : 'pending';
+
+  // A search finishing for the song you're on: "Confident: Hologram by NICO Touches the Walls."
+  const lastMatch = useRef<{ key: string | null; state: MatchState }>({ key: null, state: 'pending' });
+  useEffect(() => {
+    const prev = lastMatch.current;
+    lastMatch.current = { key: activeKey, state };
+    if (!activeKey || prev.key !== activeKey || prev.state === state || state === 'pending') return;
+    const t = chosen?.track;
+    say(t && state !== 'no-match' && state !== 'error' ? `${STATE_TEXT[state]}: ${t.trackName} by ${t.artistName}.` : `${STATE_TEXT[state]}.`);
+  }, [activeKey, state, chosen, say]);
 
   const [notIt, setNotIt] = useState<{ key: string; open: boolean } | null>(null);
   const notItOpen = notIt && notIt.key === activeKey ? notIt.open : phase === 'review' && OPEN_BY_DEFAULT.includes(state);
@@ -221,24 +252,29 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     // Back to the song, in its pass.
     setSession((s) => ({ ...s, phase: entry.pass, current: { ...s.current, [entry.pass]: entry.focus } }));
     setToast({ entry, undone: true });
-  }, [undoStack, restore]);
+    say(`Undone: ${entry.verb}${entry.title ? ` ${entry.title}` : ''}. Back on ${describe(entry.focus) ?? 'the song'}.`);
+    focusSong();
+  }, [undoStack, restore, say, describe, focusSong]);
 
   // ---- Decisions ----
   const doDecide = useCallback(async (d: DecisionValue, addAnyway = false) => {
     if (!item) return;
     if (d === 'keep' && !match?.chosenId) return; // nothing to keep yet
-    remember([item.key], decisionVerb({ decision: d, addAnyway }, { pass, held: !!hit }), songName(item), item.key);
+    const verb = decisionVerb({ decision: d, addAnyway }, { pass, held: !!hit });
+    remember([item.key], verb, songName(item), item.key);
     await decide(item.key, d, d === 'keep' ? match?.chosenId ?? null : null, addAnyway);
-    nextUndecided(new Set([item.key]));
-  }, [item, match, decide, nextUndecided, remember, pass, hit]);
+    announceDecision(`${verb} ${songName(item)}`, item.key, nextUndecided(new Set([item.key])));
+  }, [item, match, decide, nextUndecided, remember, pass, hit, announceDecision]);
   /** Shift+1 in the review: keep a song you already have and add it anyway; on one already kept, toggle the override. */
   const addAnywayReview = useCallback(async () => {
     if (!item || !hit || (hit.sameTrack && hit.source === 'added')) return;
     if (decision?.decision === 'keep') {
-      remember([item.key], decision.addAnyway ? 'Kept (held back)' : 'Added anyway', songName(item), item.key);
+      const verb = decision.addAnyway ? 'Kept (held back)' : 'Added anyway';
+      remember([item.key], verb, songName(item), item.key);
       await setAddAnyway([item.key], !decision.addAnyway);
+      say(`${verb} ${songName(item)}.`);
     } else await doDecide('keep', true);
-  }, [item, hit, decision, setAddAnyway, doDecide, remember]);
+  }, [item, hit, decision, setAddAnyway, doDecide, remember, say]);
   /** 1 in the already-have pass. */
   const addAnywayHave = useCallback(async () => {
     if (!item || (hit?.sameTrack && hit.source === 'added')) return;
@@ -247,16 +283,18 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const laterShow = useCallback(async () => {
     if (!item) return;
     const ks = wholeShowLaterKeys(passes.review, (k) => byKey.get(k)?.show.anilistId, item.key, decisions);
-    remember(ks, `Later: ${ks.length} song${ks.length === 1 ? '' : 's'} of`, displayTitle(item.show), item.key);
+    const verb = `Later: ${ks.length} song${ks.length === 1 ? '' : 's'} of`;
+    remember(ks, verb, displayTitle(item.show), item.key);
     await decideMany(ks, 'later');
-    nextUndecided(new Set(ks));
-  }, [item, passes.review, byKey, decisions, decideMany, nextUndecided, remember]);
+    announceDecision(`${verb} ${displayTitle(item.show)}`, item.key, nextUndecided(new Set(ks)));
+  }, [item, passes.review, byKey, decisions, decideMany, nextUndecided, remember, announceDecision]);
   const haveUndecided = passes.have.filter((k) => !decisions.has(k));
   const skipRest = useCallback(() => {
     if (!haveUndecided.length) return;
     remember(haveUndecided, `Skipped the rest (${haveUndecided.length})`, '', curHave ?? haveUndecided[0]!);
+    say(`Skipped the rest: ${haveUndecided.length} song${haveUndecided.length === 1 ? '' : 's'}.`);
     return decideMany(haveUndecided, 'skip');
-  }, [decideMany, haveUndecided, remember, curHave]);
+  }, [decideMany, haveUndecided, remember, curHave, say]);
   const choosePick = useCallback((t: ItunesTrack) => { if (item) choose(item, t); }, [item, choose]);
 
   // ---- Keys: one handler for the whole review ----
@@ -367,6 +405,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
         </div>
       )}
       {keysOpen && <KeyHelp phase={phase} onClose={() => setKeysOpen(false)} />}
+      <p className="sr-only sr-live" role="status" aria-live="polite">{announce}</p>
       <UndoToast toast={toast} canUndo={undoStack.length > 0 && undoStack[undoStack.length - 1]!.id === toast?.entry.id}
         onUndo={() => void undoLast()} onClose={() => setToast(null)} />
     </div>

@@ -39,7 +39,7 @@ export function HaveQueue({ items, order, currentKey, onPick, onStep, decisions,
           return (
             <button key={key} ref={(el) => { if (el) rowEls.current.set(key, el); else rowEls.current.delete(key); }}
               className={`qrow qrow-have ${key === currentKey ? 'current' : ''}`} onClick={() => onPick(key)} aria-current={key === currentKey ? 'true' : undefined}>
-              <span className={`qmark ${mk.cls}`} title={mk.title}>{mk.glyph}</span>
+              <span className={`qmark ${mk.cls}`} title={mk.title} role="img" aria-label={mk.title}>{mk.glyph}</span>
               <span className="qtitle qtitle-2">
                 <span>{it.theme.songTitle ?? 'Unknown title'}</span>
                 <span className="qshow">{displayTitle(it.show)} · {it.theme.slug}</span>

@@ -221,6 +221,8 @@ table.tail-map tr.bound { background: var(--bound); }
 .song-head-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .song-show { font-size: 13px; color: var(--muted); }
 .song-label { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+/* Focused programmatically after a decision, for screen readers; no ring for that. */
+.song-label:focus { outline: none; }
 .pill { display: inline-flex; align-items: center; font-size: 12px; padding: 4px 10px; border-radius: 12px; font-weight: 600; white-space: nowrap; background: var(--line); color: var(--text-2); }
 .song-head .pill { margin-left: auto; }
 .pill.tone-ok { background: var(--ok-bg); color: var(--ok); }
