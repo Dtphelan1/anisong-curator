@@ -10,9 +10,10 @@ import {
 } from '../../lib/queueView';
 import { stopSample } from '../../lib/sampler';
 import {
-  EMPTY_SESSION, nextPhase, parseSession, partition, sessionScope, wholeShowLaterKeys,
-  type Phase, type RecordedBatch, type SessionState,
+  decisionVerb, EMPTY_SESSION, nextPhase, parseSession, partition, pushUndo, sessionScope, wholeShowLaterKeys,
+  type Phase, type RecordedBatch, type SessionState, type UndoEntry,
 } from '../../lib/session';
+import { themeLabel } from '../../lib/themeLabel';
 import { chosenTrack } from '../../lib/tailInference';
 import { useAdded } from '../../lib/useAdded';
 import { useDecisions, useMatching, type ReviewItem } from '../../lib/useMatching';
@@ -23,6 +24,11 @@ import { isTyping, matchState } from './common';
 import { QueuePanel } from './QueuePanel';
 import { PhaseBar, ReviewHeader } from './ReviewHeader';
 import { SongCard, type CardShared } from './SongCard';
+import { UndoToast, type ToastState } from './UndoToast';
+
+/** How long the undo toast stays up. */
+const TOAST_MS = 5000;
+const songName = (it: ReviewItem) => it.theme.songTitle ?? it.theme.songTitleNative ?? themeLabel(it.theme);
 
 interface Props {
   items: ReviewItem[];
@@ -81,7 +87,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   /** Songs the playlist check found before they were matched: searched last (see useMatching). */
   const laterRef = useRef(new Set<string>());
   const { matches, status, errors, choose, rematch } = useMatching(items, country, prefs, index, laterRef);
-  const { decisions, loaded, decide, decideMany, setAddAnyway } = useDecisions(keys);
+  const { decisions, loaded, decide, decideMany, setAddAnyway, restore } = useDecisions(keys);
   const { added, record, undoBatch } = useAdded();
   const playlist = useMemo(() => (snapshot ? indexRows(snapshot.rows, { artistsKnown: snapshot.artistsKnown !== false }) : null), [snapshot]);
   const addedIndex = useMemo(() => (added.length ? indexRows(addedAsRows(added)) : null), [added]);
@@ -191,19 +197,47 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => { stopSample(); }, [activeKey, phase]);
 
+  // ---- Undo: the last few decisions, one at a time (U or the toast) ----
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const undoSeq = useRef(0);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(t);
+  }, [toast]);
+  /** Record what `keys` were before a decision, so it can be undone. */
+  const remember = useCallback((ks: string[], verb: string, title: string, focus: string) => {
+    const entry: UndoEntry = { id: ++undoSeq.current, pass, focus, prev: ks.map((k) => [k, decisions.get(k)]), verb, title };
+    setUndoStack((s) => pushUndo(s, entry));
+    setToast({ entry });
+  }, [pass, decisions]);
+  const undoLast = useCallback(async () => {
+    const entry = undoStack[undoStack.length - 1];
+    if (!entry) return;
+    setUndoStack((s) => s.slice(0, -1));
+    await restore(entry.prev);
+    // Back to the song, in its pass.
+    setSession((s) => ({ ...s, phase: entry.pass, current: { ...s.current, [entry.pass]: entry.focus } }));
+    setToast({ entry, undone: true });
+  }, [undoStack, restore]);
+
   // ---- Decisions ----
   const doDecide = useCallback(async (d: DecisionValue, addAnyway = false) => {
     if (!item) return;
     if (d === 'keep' && !match?.chosenId) return; // nothing to keep yet
+    remember([item.key], decisionVerb({ decision: d, addAnyway }, { pass, held: !!hit }), songName(item), item.key);
     await decide(item.key, d, d === 'keep' ? match?.chosenId ?? null : null, addAnyway);
     nextUndecided(new Set([item.key]));
-  }, [item, match, decide, nextUndecided]);
+  }, [item, match, decide, nextUndecided, remember, pass, hit]);
   /** Shift+1 in the review: keep a song you already have and add it anyway; on one already kept, toggle the override. */
   const addAnywayReview = useCallback(async () => {
     if (!item || !hit || (hit.sameTrack && hit.source === 'added')) return;
-    if (decision?.decision === 'keep') await setAddAnyway([item.key], !decision.addAnyway);
-    else await doDecide('keep', true);
-  }, [item, hit, decision, setAddAnyway, doDecide]);
+    if (decision?.decision === 'keep') {
+      remember([item.key], decision.addAnyway ? 'Kept (held back)' : 'Added anyway', songName(item), item.key);
+      await setAddAnyway([item.key], !decision.addAnyway);
+    } else await doDecide('keep', true);
+  }, [item, hit, decision, setAddAnyway, doDecide, remember]);
   /** 1 in the already-have pass. */
   const addAnywayHave = useCallback(async () => {
     if (!item || (hit?.sameTrack && hit.source === 'added')) return;
@@ -212,11 +246,16 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const laterShow = useCallback(async () => {
     if (!item) return;
     const ks = wholeShowLaterKeys(passes.review, (k) => byKey.get(k)?.show.anilistId, item.key, decisions);
+    remember(ks, `Later: ${ks.length} song${ks.length === 1 ? '' : 's'} of`, displayTitle(item.show), item.key);
     await decideMany(ks, 'later');
     nextUndecided(new Set(ks));
-  }, [item, passes.review, byKey, decisions, decideMany, nextUndecided]);
+  }, [item, passes.review, byKey, decisions, decideMany, nextUndecided, remember]);
   const haveUndecided = passes.have.filter((k) => !decisions.has(k));
-  const skipRest = useCallback(() => decideMany(haveUndecided, 'skip'), [decideMany, haveUndecided]);
+  const skipRest = useCallback(() => {
+    if (!haveUndecided.length) return;
+    remember(haveUndecided, `Skipped the rest (${haveUndecided.length})`, '', curHave ?? haveUndecided[0]!);
+    return decideMany(haveUndecided, 'skip');
+  }, [decideMany, haveUndecided, remember, curHave]);
   const choosePick = useCallback((t: ItunesTrack) => { if (item) choose(item, t); }, [item, choose]);
 
   // ---- Keys: one handler for the whole review ----
@@ -238,6 +277,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
       } else if (k === 'j' || e.key === 'ArrowRight') step(1);
       else if (k === 'k' || e.key === 'ArrowLeft') step(-1);
       else if (k === 'c') toggleNotIt();
+      else if (k === 'u' && !e.shiftKey) void undoLast();
       else if (k === '/') searchBox.current?.focus();
       else if (k === ' ') {
         const el = audio.current;
@@ -247,7 +287,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, doDecide, addAnywayReview, addAnywayHave, laterShow, step, toggleNotIt]);
+  }, [phase, doDecide, addAnywayReview, addAnywayHave, laterShow, step, toggleNotIt, undoLast]);
 
   // ---- Header numbers ----
   const decided = (ks: string[]) => ks.filter((k) => decisions.has(k)).length;
@@ -314,6 +354,8 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
           </main>
         </div>
       )}
+      <UndoToast toast={toast} canUndo={undoStack.length > 0 && undoStack[undoStack.length - 1]!.id === toast?.entry.id}
+        onUndo={() => void undoLast()} onClose={() => setToast(null)} />
     </div>
   );
 }

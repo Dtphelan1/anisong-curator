@@ -181,5 +181,15 @@ export function useDecisions(keys: string[]) {
     await db.decisions.bulkPut(updated);
   }, []);
 
-  return { decisions, loaded, decide, decideMany, setAddAnyway };
+  /** Undo: put back each song's earlier decision (undefined = make it undecided again). */
+  const restore = useCallback(async (prev: [string, Decision | undefined][]) => {
+    if (!prev.length) return;
+    setDecisions((m) => { const n = new Map(m); for (const [k, d] of prev) { if (d) n.set(k, d); else n.delete(k); } return n; });
+    const put = prev.flatMap(([, d]) => (d ? [d] : []));
+    const del = prev.flatMap(([k, d]) => (d ? [] : [k]));
+    if (put.length) await db.decisions.bulkPut(put);
+    if (del.length) await db.decisions.bulkDelete(del);
+  }, []);
+
+  return { decisions, loaded, decide, decideMany, setAddAnyway, restore };
 }

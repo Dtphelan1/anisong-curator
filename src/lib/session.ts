@@ -152,3 +152,35 @@ export function parseSession(raw: string | null, scope?: string): SessionState {
     return EMPTY_SESSION;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Undo: the last few decisions, one at a time                          */
+/* ------------------------------------------------------------------ */
+
+export interface UndoEntry {
+  id: number;
+  pass: 'review' | 'have';
+  /** The song to return to on undo. */
+  focus: string;
+  /** Each affected song's decision before the action; undefined = undecided. */
+  prev: [string, Decision | undefined][];
+  /** "Kept (held back)", "Skipped", "Later: 3 songs of"… */
+  verb: string;
+  /** The song (or show) the verb applies to. */
+  title: string;
+}
+
+export const UNDO_LIMIT = 10;
+
+/** Push an entry, keeping only the last UNDO_LIMIT. */
+export function pushUndo(stack: UndoEntry[], entry: UndoEntry): UndoEntry[] {
+  return [...stack, entry].slice(-UNDO_LIMIT);
+}
+
+/** What a decision reads as in the undo toast and the screen-reader announcement. */
+export function decisionVerb(d: Pick<Decision, 'decision' | 'addAnyway'>, { pass, held }: { pass: 'review' | 'have'; held: boolean }): string {
+  if (d.decision === 'skip') return 'Skipped';
+  if (d.decision === 'later') return 'Later';
+  if (pass === 'have' || d.addAnyway) return 'Added anyway';
+  return held ? 'Kept (held back)' : 'Kept';
+}

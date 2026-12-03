@@ -298,6 +298,23 @@ table.tail-map tr.bound { background: var(--bound); }
 .rv-empty { padding: 40px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .rv-empty h2 { font-size: 20px; margin: 0; }
 
+/* Undo toast: fixed to the bottom edge, so it never moves the card. */
+.undo-toast {
+  position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 40;
+  display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--primary-bg); color: var(--primary-fg);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28); font-size: 14px; animation: toast-in 140ms ease-out;
+}
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+@media (prefers-reduced-motion: reduce) { .undo-toast { animation: none; } }
+.undo-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo-text i { font-style: italic; font-weight: 600; }
+.undo-btn, .undo-close { font: inherit; cursor: pointer; border: 0; border-radius: 8px; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; }
+.undo-btn { background: color-mix(in srgb, var(--primary-fg) 16%, transparent); color: inherit; font-weight: 700; padding: 0 10px; }
+.undo-btn kbd { background: color-mix(in srgb, var(--primary-fg) 14%, transparent); color: inherit; }
+.undo-close { background: transparent; color: inherit; opacity: 0.7; width: 32px; justify-content: center; }
+.undo-close:hover { opacity: 1; }
+
 /* Add to playlist */
 .add-layout { flex: 1; display: flex; flex-wrap: wrap; gap: 28px; width: 100%; max-width: 1180px; margin: 0 auto; padding: 32px 28px; }
 .add-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
