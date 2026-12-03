@@ -5,6 +5,7 @@ import { normalize } from '../../lib/matcher';
 import { themeKey } from '../../lib/matching';
 import type { LinkHit } from '../../lib/playlistLibrary';
 import { themeLabel } from '../../lib/themeLabel';
+import { offListOf, searchCatalog, type CatalogHit } from '../../lib/catalogSearch';
 
 /** A theme to link to: show + theme, for the picker and ghost rows. */
 export interface ThemeEntry { show: Show; theme: Theme; key: string }
@@ -39,6 +40,24 @@ export function ThemePicker({ allThemes, focusShow = null, autoFocus = false, on
     return pool.filter((e) => normalize(`${displayTitle(e.show)} ${e.theme.songTitle ?? ''} ${e.theme.artists.join(' ')}`).includes(nq)).slice(0, 30);
   }, [q, allThemes, focusShow]);
 
+  // "Search all of AnimeThemes": for songs from shows not on the list.
+  const [catalog, setCatalog] = useState<{ q: string; hits: CatalogHit[] | null; error: string | null } | null>(null);
+  const listed = useMemo(() => new Map(allThemes.map((e) => [e.show.anilistId, e.show])), [allThemes]);
+  const searchAll = async () => {
+    const query = q.trim();
+    setCatalog({ q: query, hits: null, error: null });
+    try {
+      const [byTitle, byArtist] = await Promise.all([searchCatalog('title', query), searchCatalog('artist', query)]);
+      const seen = new Set(results.map((e) => `${e.show.anilistId}:${e.theme.slug}`));
+      const hits = [...new Map([...byTitle, ...byArtist].map((h) => [`${h.show.anilistId}:${h.theme.slug}`, h])).values()]
+        .filter((h) => !seen.has(`${h.show.anilistId}:${h.theme.slug}`)).slice(0, 30);
+      setCatalog({ q: query, hits, error: null });
+    } catch (e) {
+      setCatalog({ q: query, hits: [], error: (e as Error).message });
+    }
+  };
+  const shownCatalog = catalog && catalog.q === q.trim() ? catalog : null;
+
   return (
     <div className="pl-picker">
       <b className="small">{title}</b>
@@ -53,9 +72,26 @@ export function ThemePicker({ allThemes, focusShow = null, autoFocus = false, on
             <button className="btn-line btn-sm" onClick={() => onPick({ themeKey: e.key, anilistId: e.show.anilistId, slug: e.theme.slug })}>Link</button>
           </li>
         ))}
-        {!results.length && <li className="muted">Nothing matches. Songs of shows whose openings and endings aren't looked up yet can't be picked.</li>}
+        {!results.length && !shownCatalog?.hits?.length && <li className="muted">Nothing on your list matches.</li>}
+        {shownCatalog?.hits?.map((h) => {
+          const offList = offListOf(h.show, h.theme, listed);
+          return (
+            <li key={`cat:${h.show.anilistId}:${h.theme.slug}`}>
+              <span>
+                {h.show.title} · {themeLabel(h.theme)}{offList && <span className="muted"> · not on your AniList list</span>}
+                <span className="pl-sub">{h.theme.songTitle ?? 'Unknown title'} · {h.theme.artists.join(', ')}</span>
+              </span>
+              <button className="btn-line btn-sm" onClick={() => onPick({ themeKey: themeKey(h.theme), anilistId: h.show.anilistId, slug: h.theme.slug, ...(offList ? { offList } : {}) })}>Link</button>
+            </li>
+          );
+        })}
+        {shownCatalog && shownCatalog.hits === null && <li className="muted">Searching all of AnimeThemes…</li>}
+        {shownCatalog?.hits?.length === 0 && <li className="muted">{shownCatalog.error ? `AnimeThemes didn't answer: ${shownCatalog.error}` : 'AnimeThemes has nothing like that either.'}</li>}
       </ul>
-      <span className="muted small">Searches every show on your AniList list, including ones you haven't finished.</span>
+      <span className="muted small">
+        Searches every show on your AniList list, including ones you haven't finished.
+        {q.trim().length >= 2 && !shownCatalog && <> <button className="link" onClick={() => void searchAll()}>Search all of AnimeThemes for “{q.trim()}”</button></>}
+      </span>
     </div>
   );
 }
