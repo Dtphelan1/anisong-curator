@@ -16,7 +16,7 @@ import {
 import { themeLabel } from '../../lib/themeLabel';
 import { chosenTrack } from '../../lib/tailInference';
 import { useAdded } from '../../lib/useAdded';
-import { useDecisions, useMatching, type ReviewItem } from '../../lib/useMatching';
+import { useDecisions, useItunesThrottle, useMatching, type ReviewItem } from '../../lib/useMatching';
 import { useStoreNames } from '../../lib/useStoreNames';
 import { AddToPlaylistView } from './AddToPlaylistView';
 import { HaveCard, HaveQueue } from './AlreadyHaveView';
@@ -291,8 +291,10 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
 
   // ---- Header numbers ----
   const decided = (ks: string[]) => ks.filter((k) => decisions.has(k)).length;
+  /** Searched, whatever the result (a match, none, or a failed search). */
+  const matchedIn = (ks: string[]) => ks.filter((k) => status.get(k) === 'done' || status.get(k) === 'error').length;
   const reviewDone = decided(passes.review);
-  const pending = items.filter((i) => status.get(i.key) !== 'done' && status.get(i.key) !== 'error').length;
+  const throttle = useItunesThrottle();
   const reviewFinished = passes.review.length > 0 && reviewDone === passes.review.length;
   const haveFinished = phase === 'add' || !!session.done || (passes.have.length > 0 && haveUndecided.length === 0);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -313,8 +315,10 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   return (
     <div className="rv">
       <ReviewHeader
-        phase={phase} showCount={showCount} songCount={items.length} pending={pending}
-        progress={phase === 'review' ? { done: reviewDone, total: passes.review.length } : phase === 'have' ? { done: decided(passes.have), total: passes.have.length } : null}
+        phase={phase} showCount={showCount} songCount={items.length}
+        progress={phase === 'review' ? { done: reviewDone, matched: matchedIn(passes.review), total: passes.review.length }
+          : phase === 'have' ? { done: decided(passes.have), matched: matchedIn(passes.have), total: passes.have.length } : null}
+        throttleUntil={throttle.until} onRetryNow={throttle.retryNow}
         haveCount={passes.have.length} haveUndecided={haveUndecided.length}
         passDone={phase === 'review' ? reviewFinished : phase === 'have' && haveUndecided.length === 0}
         onNext={() => next && goPhase(next)} onSkipRest={skipRest} onBack={onBack}

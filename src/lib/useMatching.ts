@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Show, Theme } from '../types';
 import { db, type Decision, type DecisionValue } from './db';
-import type { ItunesTrack } from './itunes';
+import { retryNow, subscribeThrottle, ThrottledError, throttleUntil, waitForThrottle, type ItunesTrack } from './itunes';
 import type { MatchPrefs, ThemeContext } from './matcher';
 import { manualResult, matchBySearch, matchLinked, themeKey, type MatchResult } from './matching';
 import { displayTitle } from './anilist';
@@ -97,6 +97,8 @@ export function useMatching(items: ReviewItem[], country: string, prefs: MatchPr
           if (!pinned.current.has(r.key)) await put(r);
         } catch (err) {
           if (cancelled) return;
+          // Apple is slowing us down: back in the queue; the next request waits out the pause.
+          if (err instanceof ThrottledError) { setStatus((s) => new Map(s).set(next.key, 'queued')); continue; }
           // Leave it uncached; mark so we don't spin on it this session.
           have.set(next.key, { key: next.key, country, candidates: [], chosenId: null, score: null, method: 'none', requests: 0, matchedAt: 0, userPicked: false });
           setStatus((s) => new Map(s).set(next.key, 'error'));
@@ -118,15 +120,26 @@ export function useMatching(items: ReviewItem[], country: string, prefs: MatchPr
   const rematch = useCallback(async (item: ReviewItem) => {
     pinned.current.delete(item.key);
     setStatus((s) => new Map(s).set(item.key, 'matching'));
-    try {
-      await put(await matchBySearch(item.ctx, country, prefs));
-    } catch (err) {
-      setStatus((s) => new Map(s).set(item.key, 'error'));
-      setErrors((e) => new Map(e).set(item.key, (err as Error).message));
+    for (;;) {
+      try {
+        await put(await matchBySearch(item.ctx, country, prefs));
+        return;
+      } catch (err) {
+        if (err instanceof ThrottledError) { await waitForThrottle(); continue; }
+        setStatus((s) => new Map(s).set(item.key, 'error'));
+        setErrors((e) => new Map(e).set(item.key, (err as Error).message));
+        return;
+      }
     }
   }, [country, prefs, put]);
 
   return { matches, status, errors, choose, rematch };
+}
+
+/** Apple Music's throttle pause, live: `until` (epoch ms, 0 = none), and "Retry now". */
+export function useItunesThrottle(): { until: number; retryNow: () => void } {
+  const until = useSyncExternalStore(subscribeThrottle, throttleUntil, () => 0);
+  return { until, retryNow };
 }
 
 export function useDecisions(keys: string[]) {
