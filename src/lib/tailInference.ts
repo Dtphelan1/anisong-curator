@@ -278,14 +278,35 @@ const CV = /[(（]\s*cv\s*[.:：]?\s*([^)）]*)[)）]/gi;
  */
 export function artistKeys(names: string[]): string[] {
   const out = new Set<string>();
-  for (const raw of names) {
+  for (const p of artistParts(names)) {
+    const k = romajiKey(p);
+    if (k.length >= 2) out.add(k);
+  }
+  return [...out];
+}
+
+/** Each credited artist, and the voice actor inside "(CV: …)", before folding. */
+function artistParts(names: string[]): string[] {
+  return names.flatMap((raw) => {
     const s = raw.normalize('NFKC');
     const voiced = [...s.matchAll(CV)].flatMap((m) => splitArtists(m[1] ?? ''));
     const credited = splitArtists(s.replace(CV, ' ').replace(/[(（][^)）]*[)）]/g, ' '));
-    for (const p of [...voiced, ...credited]) {
-      const k = romajiKey(p.replace(/^the\s+/i, ''));
-      if (k.length >= 2) out.add(k);
-    }
+    return [...voiced, ...credited].map((p) => p.replace(/^the\s+/i, '').trim());
+  });
+}
+
+/**
+ * Two-word romanized names in the other order: Japanese names are written
+ * family-name-first or last ("Nagi Yanagi" ~ "yanaginagi", "Ohara Yuiko" ~
+ * "Yuiko Ohara"). A last resort only, see artistAgreement.
+ */
+export function swappedArtistKeys(names: string[]): string[] {
+  const out = new Set<string>();
+  for (const p of artistParts(names)) {
+    const words = p.split(/\s+/);
+    if (words.length !== 2 || !words.every((w) => /^[\p{Script=Latin}'’.-]+$/u.test(w))) continue;
+    const k = romajiKey(`${words[1]} ${words[0]}`);
+    if (k.length >= 4) out.add(k);
   }
   return [...out];
 }
@@ -297,13 +318,31 @@ export function aliasArtistSim(a: string[], b: string[]): number {
   return best;
 }
 
-const themeArtistKeys = new WeakMap<Theme, string[]>();
-function keysOfTheme(t: Theme): string[] {
+interface ArtistKeys { keys: string[]; swapped: string[] }
+const themeArtistKeys = new WeakMap<Theme, ArtistKeys>();
+function keysOfTheme(t: Theme): ArtistKeys {
   let k = themeArtistKeys.get(t);
-  if (!k) themeArtistKeys.set(t, (k = artistKeys([...t.artists, ...t.artistsNative])));
+  if (!k) {
+    const names = [...t.artists, ...t.artistsNative];
+    themeArtistKeys.set(t, (k = { keys: artistKeys(names), swapped: swappedArtistKeys(names) }));
+  }
   return k;
 }
-const rowArtistKeys = (row: PlaylistRow) => artistKeys([row.artist, ...[...row.title.matchAll(FEAT_IN_TITLE)].map((m) => m[1]!)]);
+const rowArtistKeys = (row: PlaylistRow): ArtistKeys => {
+  const names = [row.artist, ...[...row.title.matchAll(FEAT_IN_TITLE)].map((m) => m[1]!)];
+  return { keys: artistKeys(names), swapped: swappedArtistKeys(names) };
+};
+
+/**
+ * Folded artist agreement; only if that falls short, the same names with a
+ * two-word name in the other order. The swap is the last resort: it can't
+ * lower a score, and it's never tried when the names already agree.
+ */
+export function artistAgreement(a: ArtistKeys, b: ArtistKeys): number {
+  const plain = aliasArtistSim(a.keys, b.keys);
+  if (plain >= ALIAS_ARTIST) return plain;
+  return Math.max(plain, aliasArtistSim(a.swapped, b.keys), aliasArtistSim(a.keys, b.swapped));
+}
 
 /** Same title, and the artists agree once romanization and (CV: …) are folded. */
 function aliasArtistHits(row: PlaylistRow, scored: ThemeHit[]): ThemeHit[] | null {
@@ -311,7 +350,7 @@ function aliasArtistHits(row: PlaylistRow, scored: ThemeHit[]): ThemeHit[] | nul
   const hits: ThemeHit[] = [];
   for (const h of scored) {
     if (h.artistSim >= 0.6) continue;
-    const alias = aliasArtistSim(mine, keysOfTheme(h.theme));
+    const alias = artistAgreement(mine, keysOfTheme(h.theme));
     if (alias < ALIAS_ARTIST) continue;
     // Re-score with the folded artist in place of the raw one (artist weight 0.3).
     const confidence = Math.min(CHECK_ME, h.confidence + 0.3 * (alias - h.artistSim));
@@ -360,7 +399,7 @@ function scriptHits(row: PlaylistRow, index: ThemeIndex): { hits: ThemeHit[]; ne
   const core = coreTitle(row.title);
   if (!hasJapanese(core)) return null;
   const mine = rowArtistKeys(row);
-  if (!mine.length) return null;
+  if (!mine.keys.length) return null;
   const romaji = kanaToRomaji(core);
   const reading = romajiKey(romaji);
   const sk = skeleton(romaji);
@@ -370,7 +409,7 @@ function scriptHits(row: PlaylistRow, index: ThemeIndex): { hits: ThemeHit[]; ne
   for (const e of index.entries) {
     const t = e.theme;
     if (!t.songTitle || (t.songTitleNative && hasJapanese(t.songTitleNative))) continue;
-    const alias = aliasArtistSim(mine, keysOfTheme(t));
+    const alias = artistAgreement(mine, keysOfTheme(t));
     if (alias < ALIAS_ARTIST) continue;
     const key = `${e.show.anilistId}:${t.slug}`;
     if (seen.has(key)) continue;
