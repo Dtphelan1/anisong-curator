@@ -6,7 +6,8 @@
  * The table (kanji-readings.json, built by scripts/kanji-readings.py) holds
  * the on and kun readings of the 2,136 Jōyō kanji from the Unicode Han
  * Database (Unihan, kJapaneseOn / kJapaneseKun; © Unicode, Inc., Unicode
- * License). It's ~23 KB gzipped and loaded on demand, only when linking.
+ * License V3; the full notice is in THIRD_PARTY_NOTICES.md). It's ~23 KB
+ * gzipped and loaded on demand, only when linking.
  *
  * A dictionary would pick one reading per word, and song titles love unusual
  * ones (来れ read "kitare"). Here every reading is a candidate: the target is
