@@ -302,6 +302,19 @@ table.tail-map tr.bound { background: var(--bound); }
 .legend { margin: auto 0 0; padding-top: 8px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .legend kbd { margin-left: 6px; }
 .legend kbd + kbd { margin-left: 0; }
+.legend-btn { color: var(--muted); font-size: 12px; text-decoration: none; }
+.legend-btn:hover { color: var(--text); }
+
+/* `?`: the keyboard shortcuts overlay */
+.keyhelp-overlay { position: fixed; inset: 0; z-index: 45; background: color-mix(in srgb, #000 45%, transparent); display: grid; place-items: center; padding: 16px; }
+.keyhelp { width: min(720px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; background: var(--surface); color: var(--text); border: 1px solid var(--line-2); border-radius: 14px; padding: 18px 20px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); }
+.keyhelp-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.keyhelp-top h2 { margin: 0; font-size: 18px; }
+.keyhelp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 28px; }
+.keyhelp-list { margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.keyhelp-row { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: baseline; font-size: 14px; }
+.keyhelp-row dt { white-space: nowrap; }
+.keyhelp-row dd { margin: 0; color: var(--text-2); }
 .rv-empty { padding: 40px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .rv-empty h2 { font-size: 20px; margin: 0; }
 

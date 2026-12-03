@@ -25,6 +25,7 @@ import { QueuePanel } from './QueuePanel';
 import { PhaseBar, ReviewHeader } from './ReviewHeader';
 import { SongCard, type CardShared } from './SongCard';
 import { UndoToast, type ToastState } from './UndoToast';
+import { KeyHelp } from './KeyHelp';
 
 /** How long the undo toast stays up. */
 const TOAST_MS = 5000;
@@ -259,9 +260,16 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const choosePick = useCallback((t: ItunesTrack) => { if (item) choose(item, t); }, [item, choose]);
 
   // ---- Keys: one handler for the whole review ----
+  const [keysOpen, setKeysOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || phase === 'add') return;
+      // The shortcuts overlay is modal: only ? and Esc while it's open.
+      if (keysOpen) {
+        if (e.key === 'Escape' || e.key === '?') { setKeysOpen(false); e.preventDefault(); }
+        return;
+      }
+      if (e.key === '?') { setKeysOpen(true); e.preventDefault(); return; }
       const k = e.key.toLowerCase();
       // Decisions are by position (e.code, so Shift+1 works on any layout).
       const digit = /^(?:Digit|Numpad)([123])$/.exec(e.code)?.[1];
@@ -287,7 +295,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, doDecide, addAnywayReview, addAnywayHave, laterShow, step, toggleNotIt, undoLast]);
+  }, [phase, doDecide, addAnywayReview, addAnywayHave, laterShow, step, toggleNotIt, undoLast, keysOpen]);
 
   // ---- Header numbers ----
   const decided = (ks: string[]) => ks.filter((k) => decisions.has(k)).length;
@@ -354,23 +362,22 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
                 {next && <button className="btn-accent" onClick={() => goPhase(next)}>Next: {next === 'have' ? 'Already have' : 'Add to playlist'} →</button>}
               </div>
             )}
-            <KeyLegend phase={phase} />
+            <KeyLegend onOpen={() => setKeysOpen(true)} />
           </main>
         </div>
       )}
+      {keysOpen && <KeyHelp phase={phase} onClose={() => setKeysOpen(false)} />}
       <UndoToast toast={toast} canUndo={undoStack.length > 0 && undoStack[undoStack.length - 1]!.id === toast?.entry.id}
         onUndo={() => void undoLast()} onClose={() => setToast(null)} />
     </div>
   );
 }
 
-function KeyLegend({ phase }: { phase: Phase }) {
+/** Where the inline legend was: one quiet button for the `?` overlay. */
+function KeyLegend({ onOpen }: { onOpen: () => void }) {
   return (
-    <p className="legend" aria-label="Keyboard shortcuts">
-      {phase === 'review'
-        ? <><kbd>1</kbd> keep <kbd>2</kbd> skip <kbd>3</kbd> later <kbd>⇧3</kbd> whole show</>
-        : <><kbd>1</kbd> add anyway <kbd>2</kbd> skip</>}
-      {' '}<kbd>J</kbd><kbd>K</kbd> next / previous <kbd>space</kbd> play <kbd>C</kbd> not it? <kbd>/</kbd> search
+    <p className="legend">
+      <button className="link legend-btn" onClick={onOpen} title="Keyboard shortcuts (?)">Keyboard shortcuts <kbd>?</kbd></button>
     </p>
   );
 }
