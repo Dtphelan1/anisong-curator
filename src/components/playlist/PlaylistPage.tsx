@@ -8,6 +8,7 @@ import { hitLabel, offListNote, slugLabel, usePlaylistLibrary, useThemeLookups }
 import { isTyping, mmss, ShowCover } from '../review/common';
 import { addsState } from './PlaylistChip';
 import { ThemePicker, themeEntries, type ThemeEntry } from './ThemePicker';
+import { RowPreview } from './RowPreview';
 import './playlist.css';
 
 export type PlaylistFilter = 'all' | 'show' | 'unlinked' | 'unseen';
@@ -21,6 +22,8 @@ interface Props {
   /** Start a review of a show's missing songs. Hidden when absent. */
   onReviewShow?: (anilistId: number) => void;
   initialFilter?: PlaylistFilter;
+  /** The Apple Music store, for a row's ▶ preview. */
+  country?: string;
 }
 
 const fmtDate = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
@@ -31,7 +34,7 @@ const fmtMonth = (s: Show) => (s.completedAt.year ? new Date(s.completedAt.year,
  * by show (with each show's missing openings/endings as ghost rows), the
  * unlinked ones, and adds not seen in a sync. Fix a link on the right.
  */
-export function PlaylistPage({ shows, onBack, onResync, onReviewShow, initialFilter = 'all' }: Props) {
+export function PlaylistPage({ shows, onBack, onResync, onReviewShow, initialFilter = 'all', country = 'us' }: Props) {
   const { status, items, lib } = usePlaylistLibrary();
   const lookups = useThemeLookups();
   const [filter, setFilter] = useState<PlaylistFilter>(initialFilter);
@@ -223,7 +226,7 @@ export function PlaylistPage({ shows, onBack, onResync, onReviewShow, initialFil
 
         <aside className="pl-detail" aria-label="Song">
           {current
-            ? <Detail it={current} showsById={showsById} allThemes={allThemes} lookups={lookups} syncedAt={syncedAt} unseen={unseenIds.has(current.id)}
+            ? <Detail it={current} showsById={showsById} allThemes={allThemes} lookups={lookups} syncedAt={syncedAt} unseen={unseenIds.has(current.id)} country={country}
                 onLink={(hit) => lib.setLink(current.id, hit)} />
             : <p className="muted">Pick a song.</p>}
         </aside>
@@ -256,9 +259,9 @@ const VIA: Record<string, string> = {
   manual: 'Linked by you',
 };
 
-function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }: {
+function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, country, onLink }: {
   it: PlaylistItem; showsById: Map<number, Show>; allThemes: ThemeEntry[]; lookups: Map<number, ThemeLookup>;
-  syncedAt: number | null; unseen: boolean; onLink: (hit: LinkHit | null) => void;
+  syncedAt: number | null; unseen: boolean; country: string; onLink: (hit: LinkHit | null) => void;
 }) {
   const [picking, setPicking] = useState(false);
   useEffect(() => { setPicking(false); }, [it.id]);
@@ -322,6 +325,7 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
       )}
 
       <div className="pl-actions-row">
+        <RowPreview key={it.id} item={it} country={country} />
         <a className="btn-line" href={yt} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 36, padding: '0 12px', borderRadius: 8, textDecoration: 'none' }}>YouTube ↗</a>
       </div>
       {!linked && <p className="muted small">Unlinked is fine. Insert songs, film songs and songs that aren't from an anime have no OP/ED to link to, and the duplicate check still finds them by name.</p>}

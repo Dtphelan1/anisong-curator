@@ -743,9 +743,21 @@ the CommitLog?
      which are about what you watched. Pass 1 leaves these links alone
      except on a full relink, after which pass 2 finds them again from its
      cache. The theme picker can search all of AnimeThemes too.
-  3. **Apple Music lookup** (planned, optional): an English-titled song
-     looked up in the US store and then by the same id in the Japan store,
-     for its Japanese name. Not built.
+  3. **Apple Music lookup** (optional, waits for **Run**): a playlist from
+     a US library names some songs in English ("Where Our Blue Is"), which
+     no title comparison links to AnimeThemes' romaji or Japanese
+     ("Ao no Sumika", 青のすみか). Apple's catalog translates: each song still
+     unlinked is searched in the playlist's own store (the user's store
+     setting) and the result that is the same track is kept (same title and
+     version, artist ≥ 0.6, length within 3 s). Its id, the same in every
+     store, is then looked up in the Japan store (one request per 100
+     songs), whose names are the native ones. The names are saved on the
+     song (`storeNames`), so it's never looked up again, and passes 1 and 2
+     try them whenever the song's own names link nothing; the duplicate
+     check matches them too. Links found this way follow the same rules and
+     caps as any other. Cost: one search per song at the iTunes budget (20 a
+     minute, shared with matching), shown on the **Run** button ("~41 songs ·
+     about 3 min"). Measured on a real 392-song playlist: the 68 songs still unlinked after passes 1–2 took 4 minutes; 50 had different Japan-store names, and 18 of them linked (324 → 342 linked), all right or plausible on inspection.
 
   **Unlinked is not a problem:** insert songs, film songs and songs that
   aren't from an anime have no OP/ED to link to; they stay unlinked and
@@ -775,12 +787,33 @@ the CommitLog?
     title (plus a consonant skeleton for loanwords, "ムーンリアライズ" ~
     "Moon Realize") is compared with that artist's themes; it links when the
     best reaches 0.5 and leads the artist's other songs by 0.15, and is
-    otherwise offered as a guess. Kanji aren't read, so kanji-heavy titles
-    mostly stay unlinked.
+    otherwise offered as a guess. A song reused under two entries (a
+    season's OP listed again for the next part, with its own song id) isn't
+    its own rival: the lead is measured against differently titled songs,
+    and the link goes to each entry.
+  - **Kanji readings:** kanji are read with a local table of the on and kun
+    readings of the 2,136 Jōyō kanji, from the Unicode Han Database (Unihan,
+    kJapaneseOn / kJapaneseKun; Unicode License), built by
+    `scripts/kanji-readings.py` and loaded only when linking (~23 KB
+    gzipped). No dictionary picks "the" reading, since song titles favour
+    unusual ones (来れ as "kitare"): every reading is a candidate, with
+    compound voicing (旅 + 人 → tabi-bito) and okurigana stems (行く → i +
+    ku), and a beam search keeps the readings closest to the romaji title
+    being compared. On the same playlist this linked 5 more songs, all
+    correct (旅人の唄 → "Tabibito no Uta", 風と行く道 → "Kaze to Iku Michi"),
+    with no other link changed.
 
   Measured on a real 392-song playlist against its owner's list: 287 linked
   before, 307 after (20 check-me links, all correct on inspection), with no
   existing link changed.
+
+  **A guess needs evidence.** An unlinked song shows its nearest theme as a
+  guess only when the artist agrees (≥ 0.6), or the title is strong (≥ 0.75)
+  and no artist contradicts it, or the title is near-exact (≥ 0.95), or the
+  show is named in the title or album. Script-rule guesses keep their own
+  floor. Shared letters alone ("way out" ~ "Cry out", "color" by one artist ~
+  "COLORS" by another) show nothing. On the same playlist this kept all 13
+  right guesses and dropped all 28 wrong ones.
 
   **Linking is its own step, "Link your playlist",** not part of the import.
   It follows **Your playlist** in setup, follows **Save sync** in Settings ›

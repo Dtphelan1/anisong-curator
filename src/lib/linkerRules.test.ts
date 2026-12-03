@@ -5,7 +5,7 @@ import type { Show, Theme } from '../types';
 import { LINK_TRUSTED } from './playlistLibrary';
 import type { PlaylistRow } from './playlistImport';
 import { DEFAULT_ORDER, orderShows } from './ordering';
-import { aliasArtistSim, artistAgreement, artistKeys, buildThemeIndex, CHECK_ME, inferTail, mapRow, swappedArtistKeys } from './tailInference';
+import { aliasArtistSim, artistAgreement, artistKeys, buildThemeIndex, CHECK_ME, inferTail, mapRow, swappedArtistKeys, worthGuessing } from './tailInference';
 import { kanaToRomaji, romajiKey, skeleton } from './romaji';
 
 let songId = 1;
@@ -128,5 +128,28 @@ describe('artist name order (last resort)', () => {
   it('is not tried when the names already agree, and never helps unrelated names', () => {
     expect(artistAgreement(keys('Tatsuya Kitani'), keys('Kitani Tatsuya'))).toBeCloseTo(aliasArtistSim(artistKeys(['Tatsuya Kitani']), artistKeys(['Kitani Tatsuya'])));
     expect(artistAgreement(keys('Mika Nakashima'), keys('Nana Mizuki'))).toBeLessThan(0.5);
+  });
+});
+
+describe('the floor for "nearest" guesses', () => {
+  const h = (titleSim: number, artistSim: number, mentionsShow = false) => ({ titleSim, artistSim, mentionsShow });
+  it('keeps guesses with evidence', () => {
+    expect(worthGuessing(h(0.53, 0.95))).toBe(true); // a longer variant title, artists agree
+    expect(worthGuessing(h(0.5, 0.74))).toBe(true); // a translated title, artist close
+    expect(worthGuessing(h(0.77, 0.5))).toBe(true); // a romanization variant, no artist on record
+    expect(worthGuessing(h(1, 0))).toBe(true); // exact title, artist credited under another name
+    expect(worthGuessing(h(0.5, 0, true))).toBe(true); // the show is named in the title or album
+  });
+  it('drops letter overlap without evidence', () => {
+    expect(worthGuessing(h(0.6, 0.5))).toBe(false);
+    expect(worthGuessing(h(0.71, 0.5))).toBe(false);
+    expect(worthGuessing(h(0.89, 0))).toBe(false); // near title, a different artist
+    expect(worthGuessing(h(0.71, 0.12))).toBe(false);
+  });
+  it('mapRow shows no guess for a title that only shares letters', () => {
+    const s = show(901, 'Synthetic Floor Show');
+    const idx = buildThemeIndex([s], () => [theme(901, 'OP1', 'Shout Away', ['Some Band']), theme(901, 'ED1', 'Shougeki Kaze', [])]);
+    expect(mapRow(row('Pout Away', 'Other Singer'), idx).nearest).toBeNull();
+    expect(mapRow(row('Shogeki Kaze', 'Someone'), idx).nearest?.theme.songTitle).toBe('Shougeki Kaze');
   });
 });

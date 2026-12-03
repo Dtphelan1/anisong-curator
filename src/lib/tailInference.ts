@@ -14,6 +14,7 @@ import { themeKey, type MatchResult } from './matching';
 import type { OrderedShow } from './ordering';
 import type { PlaylistRow } from './playlistImport';
 import { hasJapanese, kanaToRomaji, romajiKey, skeleton } from './romaji';
+import { readingSimilarity } from './kanji';
 
 /* ------------------------------------------------------------------ */
 /* Tunables                                                            */
@@ -49,6 +50,28 @@ export const GENERIC_TITLES = new Set([
 ]);
 /** Script-mismatch rule: reading similarity to link, its lead over the artist's next song, and the floor for a guess. */
 export const SCRIPT_MATCH = { min: 0.5, lead: 0.15, guess: 0.25 };
+
+/*
+ * The floor for a "nearest" guess on an unlinked row. A guess is shown only
+ * with real evidence: the artist agrees, or the title is strong and no
+ * artist contradicts it, or the title is exact. Shared letters alone ("way
+ * out" ~ "Cry out", "color" by yama ~ "COLORS" by FLOW) are noise. Chosen on
+ * a real 392-song playlist: this kept all 13 right guesses and dropped all 28
+ * wrong ones.
+ */
+export const GUESS = {
+  /** Artist agreement that makes any prefiltered title worth a guess. */
+  artist: 0.6,
+  /** Title similarity when the artist is unknown or neutral (≥ 0.5, the "no artist on record" score). */
+  neutralTitle: 0.75,
+  /** Title similarity that's enough even when the credited artist differs (a character, the group's other name). */
+  title: 0.95,
+};
+
+/** Is this rejected candidate worth showing as a guess? (Script-rule guesses have their own floor.) */
+export function worthGuessing(h: Pick<ThemeHit, 'titleSim' | 'artistSim' | 'mentionsShow'>): boolean {
+  return h.mentionsShow || h.artistSim >= GUESS.artist || (h.artistSim >= 0.5 && h.titleSim >= GUESS.neutralTitle) || h.titleSim >= GUESS.title;
+}
 
 /* ------------------------------------------------------------------ */
 /* Show titles                                                         */
@@ -259,7 +282,8 @@ export function mapRow(row: PlaylistRow, index: ThemeIndex, exact: Map<string, s
   if (checkMe) return { row, hits: checkMe, nearest: null };
   const script = scriptHits(row, index);
   if (script?.hits.length) return { row, hits: script.hits, nearest: null };
-  const nearest = [scored[0], script?.nearest].filter((h): h is ThemeHit => !!h).sort((a, b) => b.confidence - a.confidence)[0] ?? null;
+  const guess = scored.find(worthGuessing);
+  const nearest = [guess, script?.nearest].filter((h): h is ThemeHit => !!h).sort((a, b) => b.confidence - a.confidence)[0] ?? null;
   return { row, hits: [], nearest };
 }
 
@@ -415,17 +439,21 @@ function scriptHits(row: PlaylistRow, index: ThemeIndex): { hits: ThemeHit[]; ne
     if (seen.has(key)) continue;
     seen.add(key);
     const tsk = skeleton(t.songTitle);
-    const sim = Math.max(dice(reading, romajiKey(t.songTitle)), sk.length >= 3 && tsk.length >= 3 ? 0.9 * dice(sk, tsk) : 0);
+    // Kanji: the best of their possible readings (0 until the readings table is loaded).
+    const sim = Math.max(dice(reading, romajiKey(t.songTitle)), sk.length >= 3 && tsk.length >= 3 ? 0.9 * dice(sk, tsk) : 0, readingSimilarity(core, t.songTitle));
     cands.push({ show: e.show, theme: t, confidence: 0, method: 'fuzzy', titleSim: sim, artistSim: alias, mentionsShow: false, rule: 'script', sim });
   }
   if (!cands.length) return null;
   cands.sort((a, b) => b.sim - a.sim);
   const top = cands[0]!;
   const strip = ({ sim: _sim, ...h }: Cand): ThemeHit => h;
-  // Several shows can share the song; the lead is measured against other songs.
-  const rival = cands.find((c) => themeKey(c.theme) !== themeKey(top.theme));
+  // Several shows can share the song, sometimes as separate song entries
+  // with the same title (a season's OP reused as the next one's): the lead
+  // is measured against differently titled songs, and the link goes to each.
+  const sameSong = (c: Cand) => themeKey(c.theme) === themeKey(top.theme) || romajiKey(c.theme.songTitle ?? '') === romajiKey(top.theme.songTitle ?? '');
+  const rival = cands.find((c) => !sameSong(c));
   if (top.sim >= SCRIPT_MATCH.min && (!rival || top.sim - rival.sim >= SCRIPT_MATCH.lead)) {
-    const same = cands.filter((c) => themeKey(c.theme) === themeKey(top.theme));
+    const same = cands.filter(sameSong);
     return { hits: same.map((c) => strip({ ...c, confidence: 0.65 })), nearest: null };
   }
   // Not clearly ahead: offer it as a guess when plausible, or when it's the artist's only song.

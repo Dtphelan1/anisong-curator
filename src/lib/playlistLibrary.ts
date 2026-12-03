@@ -89,6 +89,20 @@ export interface PlaylistItem {
   link: ItemLink | null;
   /** Denormalized from link hits, for "songs of this show". */
   anilistIds: number[];
+  /**
+   * The song's names in the Japan store, from the Apple Music lookup pass:
+   * another language to link and dedupe by ("Where Our Blue Is" → 青のすみか).
+   * `jp` is null when the track wasn't found or its names are the same.
+   * Absent: never looked up.
+   */
+  storeNames?: StoreNames;
+}
+
+export interface StoreNames {
+  at: number;
+  /** The track found in the playlist's own store (ids are global). */
+  trackId: number | null;
+  jp: { title: string; artist: string } | null;
 }
 
 export interface ImportEvent {
@@ -377,6 +391,32 @@ export function needsLink(it: PlaylistItem, scope: LinkScope): boolean {
 
 const asRow = (it: PlaylistItem): PlaylistRow => ({ position: it.position + 1, title: it.title, artist: it.artist, album: it.album, durationMs: it.durationMs });
 
+/**
+ * The item under its Japan-store names, for when its own names link nothing:
+ * the native title with the playlist's artist first (romanized artists are
+ * what AnimeThemes mostly has), then with the native artist too.
+ */
+export function storeNameRows(it: PlaylistItem): PlaylistRow[] {
+  const jp = it.storeNames?.jp;
+  if (!jp) return [];
+  const base = asRow(it);
+  const rows = [{ ...base, title: jp.title }, { ...base, title: jp.title, artist: jp.artist }];
+  return rows.filter((r, i) => i === 0 || r.artist !== rows[0]!.artist);
+}
+
+/** mapRow on the item's own names, then on its Japan-store names when those link nothing. */
+function mapItem(it: PlaylistItem, index: ThemeIndex, exact: Map<string, string[]>): RowMapping {
+  const own = mapRow(asRow(it), index, exact);
+  if (own.hits.length) return own;
+  let nearest = own.nearest;
+  for (const row of storeNameRows(it)) {
+    const m = mapRow(row, index, exact);
+    if (m.hits.length) return { ...m, row: asRow(it) };
+    if (m.nearest && (!nearest || m.nearest.confidence > nearest.confidence)) nearest = m.nearest;
+  }
+  return { ...own, nearest };
+}
+
 /** Every show using a theme key (a song shared by several shows links to each). */
 function hitsOfKey(index: ThemeIndex, key: string): LinkHit[] {
   const es = index.byKey.get(key) ?? [];
@@ -403,7 +443,7 @@ export function linkItem(it: PlaylistItem, index: ThemeIndex, exact: Map<string,
     const link: ItemLink = { ...it.link, hits, v: LINKER_VERSION };
     return { ...it, link, anilistIds: idsOf(link) };
   }
-  const m: RowMapping = mapRow(asRow(it), index, exact);
+  const m: RowMapping = mapItem(it, index, exact);
   const toHit = (h: { show: Show; theme: Parameters<typeof themeKey>[0] & { slug: string } }): LinkHit =>
     ({ themeKey: themeKey(h.theme), anilistId: h.show.anilistId, slug: h.theme.slug });
   let link: ItemLink;
@@ -484,7 +524,13 @@ export function itemsAsRows(items: PlaylistItem[], { includeAppAdds = false } = 
   return [...items]
     .sort((a, b) => a.position - b.position)
     .filter((it) => includeAppAdds || it.origin === 'import')
-    .map((it, i) => ({ position: i + 1, title: it.title, artist: it.artist, album: it.album, durationMs: it.durationMs, themeKeys: trustedKeys(it) }));
+    .map((it, i) => {
+      const jp = it.storeNames?.jp;
+      return {
+        position: i + 1, title: it.title, artist: it.artist, album: it.album, durationMs: it.durationMs, themeKeys: trustedKeys(it),
+        ...(jp ? { altNames: [jp] } : {}),
+      };
+    });
 }
 
 export interface Coverage {
