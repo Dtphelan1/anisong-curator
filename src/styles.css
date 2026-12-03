@@ -390,5 +390,24 @@ textarea.export { width: 100%; font: 12px ui-monospace, monospace; padding: 6px 
   .compare { grid-template-columns: minmax(0, 1fr); }
   .add-layout { padding: 20px 16px; }
   .btn-big { padding: 0 18px; }
+
+  /* Phone: the decisions are a bar fixed to the bottom, in thumb reach.
+     The page (song, then the queue below it) gets the bar's height as
+     bottom padding, so nothing ends up behind it. Secondary actions
+     (Later: whole show, the decided note) stay on desktop; the undo
+     toast covers "Undo". */
+  .rv-split { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .rv .decide {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; flex-wrap: nowrap; gap: 8px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface); border-top: 1px solid var(--line-2); box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.12);
+  }
+  .rv .decide > button { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 0 8px; font-size: 15px; }
+  .rv .decide kbd { display: none; }
+  .rv .decide .narrow-hide { display: none; }
+  .undo-toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  /* The app header wraps to several rows on a phone; during a review it
+     scrolls away instead of pinning a third of the screen. */
+  .shell-full > .app-header { position: static; }
 }
 .compare .art-ph { display: grid; place-items: center; color: var(--muted); font-size: 28px; }

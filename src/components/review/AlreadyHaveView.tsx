@@ -79,7 +79,7 @@ export function HaveCard(p: CardProps) {
           Add anyway <kbd>1</kbd>
         </button>
         <button className="btn-big btn-primary" aria-pressed={skipped} onClick={p.onSkip}>Skip <kbd>2</kbd></button>
-        <span className="muted decide-note">
+        <span className="muted decide-note narrow-hide">
           {added ? <>Will be added. <button className="link" onClick={p.onUndo}>Undo</button></>
             : decision ? <>Skipped. <button className="link" onClick={p.onUndo}>Undo</button></>
             : 'Skip is the default: this one stays out of the export.'}

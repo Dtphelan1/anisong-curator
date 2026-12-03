@@ -87,13 +87,13 @@ export function SongCard(p: Props) {
             Add anyway <kbd>⇧1</kbd>
           </button>
         )}
-        <span className="decide-sep" aria-hidden="true" />
+        <span className="decide-sep narrow-hide" aria-hidden="true" />
         <button className="btn-quiet" aria-pressed={decision?.decision === 'later'} onClick={() => p.onDecide('later')}>Later <kbd>3</kbd></button>
-        <button className="btn-quiet" onClick={p.onLaterShow} title={`Mark the ${p.showUndecided} undecided song${p.showUndecided === 1 ? '' : 's'} of ${displayTitle(item.show)} as later`}>
+        <button className="btn-quiet narrow-hide" onClick={p.onLaterShow} title={`Mark the ${p.showUndecided} undecided song${p.showUndecided === 1 ? '' : 's'} of ${displayTitle(item.show)} as later`}>
           Later: whole show <kbd>⇧3</kbd>
         </button>
         {decision && (
-          <span className="decided muted">
+          <span className="decided muted narrow-hide">
             {DECISION_TEXT[decision.decision]}{decision.addAnyway ? ' · add anyway' : keptPlain && hit ? ' · held back' : ''} · <button className="link" onClick={p.onUndo}>Undo</button>
           </span>
         )}
