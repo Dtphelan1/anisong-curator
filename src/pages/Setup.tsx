@@ -5,7 +5,7 @@ import { AniListSection, PlaylistSection, PreferencesSection, ShortcutsSection }
 
 /**
  * First visit only. Welcome says what the app does and what setup needs;
- * then four steps, each saved as you go, so a closed tab resumes.
+ * then the setup steps (SETUP_STEPS), each saved as you go, so a closed tab resumes.
  */
 export function Welcome({ onStart, onSettings }: { onStart: () => void; onSettings: () => void }) {
   return (
@@ -43,6 +43,11 @@ export function Welcome({ onStart, onSettings }: { onStart: () => void; onSettin
 const TITLES: Record<SetupStep, { title: string; lead?: string; skippable: boolean }> = {
   anilist: { title: 'Where’s your anime list?', lead: 'The app reads your AniList list to know what you’ve finished, and in what order.', skippable: false },
   playlist: { title: 'Which playlist do kept songs go into?', skippable: true },
+  link: {
+    title: 'Link your playlist to your shows',
+    lead: 'Each song in your playlist gets matched to the opening or ending it comes from. That’s how the app knows which songs you already have, even under another title.',
+    skippable: true,
+  },
   shortcuts: { title: 'Two shortcuts for Apple Music', skippable: true },
   prefs: { title: 'Preferences', skippable: true },
 };
@@ -54,14 +59,16 @@ interface StepProps {
   anilist: ReturnType<typeof useAniList>;
   /** The playlist library's import (setup variant). */
   playlistSlot?: ReactNode;
+  /** The linking step (setup variant). */
+  linkSlot?: ReactNode;
   /** Mark this step and move on (or back). */
   onStep: (state: StepState) => void;
   onBack: () => void;
-  /** The step's own component has Continue / Skip (the playlist import does). */
+  /** The step's own component has Continue / Skip (the playlist import and the linking step do). */
   ownActions?: boolean;
 }
 
-export function SetupStepPage({ step, settings, update, anilist, playlistSlot, onStep, onBack, ownActions = false }: StepProps) {
+export function SetupStepPage({ step, settings, update, anilist, playlistSlot, linkSlot, onStep, onBack, ownActions = false }: StepProps) {
   const i = SETUP_STEPS.indexOf(step);
   const t = TITLES[step];
   const last = i === SETUP_STEPS.length - 1;
@@ -69,6 +76,7 @@ export function SetupStepPage({ step, settings, update, anilist, playlistSlot, o
   const body: Record<SetupStep, ReactNode> = {
     anilist: <AniListSection mode="setup" settings={settings} update={update} anilist={anilist} />,
     playlist: <PlaylistSection mode="setup" settings={settings} update={update}>{playlistSlot}</PlaylistSection>,
+    link: <div className="set-section">{linkSlot}</div>,
     shortcuts: <ShortcutsSection mode="setup" settings={settings} update={update} />,
     prefs: <PreferencesSection mode="setup" settings={settings} update={update} />,
   };
