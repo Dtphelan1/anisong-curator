@@ -1,7 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Show, Theme, ThemeLookup } from '../types';
 import fixture from './__fixtures__/animethemes-gql.json';
-import { isFresh, jikanToThemes, mapAnimeThemes, type AtGqlResponse, parseJikanTheme, resolveThemes, RECHECK_AFTER, RECHECK_INCOMPLETE, type ThemeCache } from './themes';
+import { animeThemesUrl, isFresh, jikanToThemes, mapAnimeThemes, type AtGqlResponse, parseJikanTheme, resolveThemes, RECHECK_AFTER, RECHECK_INCOMPLETE, type ThemeCache } from './themes';
+
+describe('Watch the OP/ED on AnimeThemes', () => {
+  const base = { slug: 'OP1', source: 'animethemes' as const, songTitle: 'crossing field', songTitleNative: null };
+  it('links the theme page when the anime slug is known', () => {
+    expect(animeThemesUrl({ ...base, animeSlug: 'sword_art_online' })).toBe('https://animethemes.moe/anime/sword_art_online/OP1');
+  });
+  it('falls back to a search for the song (older cache, or a Jikan theme)', () => {
+    expect(animeThemesUrl(base)).toBe('https://animethemes.moe/search?q=crossing%20field');
+    expect(animeThemesUrl({ ...base, source: 'jikan', animeSlug: 'x' })).toBe('https://animethemes.moe/search?q=crossing%20field');
+  });
+  it('carries the anime slug from a lookup', () => {
+    const body = JSON.parse(JSON.stringify(fixture)) as AtGqlResponse;
+    body.data!.findAnimeByExternalSite![0]!.slug = 'some_anime';
+    const id = body.data!.findAnimeByExternalSite![0]!.resources.nodes.find((n) => n.site === 'ANILIST')!.externalId!;
+    expect(mapAnimeThemes(body, [id]).get(id)![0]!.animeSlug).toBe('some_anime');
+  });
+});
 
 describe('parseJikanTheme', () => {
   it.each([
