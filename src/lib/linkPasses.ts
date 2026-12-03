@@ -8,6 +8,7 @@
  * the library, and reports progress.
  */
 import type { LinkScope, PlaylistItem } from './playlistLibrary';
+import { lookupMinutes } from './appleLookup';
 import { catalogTarget, linkingState, type PlaylistLibrary } from './playlistStore';
 
 export interface PassProgress {
@@ -25,6 +26,8 @@ export interface PassContext {
   focus: ReadonlySet<string> | null;
   /** 'new': link what isn't linked yet; 'unlinked': retry the unlinked too (Relink). */
   scope: LinkScope;
+  /** The Apple Music store the playlist came from (Settings › Preferences). */
+  country?: string;
   onProgress: (p: PassProgress) => void;
 }
 
@@ -96,4 +99,27 @@ export const catalogPass: LinkPass = {
   },
 };
 
-export const DEFAULT_PASSES: LinkPass[] = [themesPass, catalogPass, malPass];
+const appleTargets = (items: PlaylistItem[], focus: ReadonlySet<string> | null) =>
+  catalogTargets(items, focus).filter((it) => !it.storeNames);
+
+/**
+ * English titles ("Where Our Blue Is") don't match romaji or Japanese ones
+ * ("Ao no Sumika", 青のすみか). Look each unlinked song up on Apple Music, get
+ * its name in the Japan store, and match again. Opt-in: it spends the iTunes
+ * budget (20 a minute). Songs looked up once aren't asked again.
+ */
+export const applePass: LinkPass = {
+  id: 'apple',
+  label: 'Look up English titles on Apple Music',
+  detail: 'Gets each unlinked song’s Japanese name from the Japan store and matches again · one Apple Music search per song (20 a minute), remembered',
+  optional: true,
+  estimate: ({ items, focus }) => {
+    const n = appleTargets(items, focus).length;
+    return n ? `~${n} song${n === 1 ? '' : 's'} · about ${lookupMinutes(n)} min` : null;
+  },
+  run: async ({ lib, focus, country, onProgress }) => {
+    await lib.appleLookup({ only: focus, country, onProgress: (done, total, label) => onProgress({ done, total, label }) });
+  },
+};
+
+export const DEFAULT_PASSES: LinkPass[] = [themesPass, catalogPass, applePass, malPass];

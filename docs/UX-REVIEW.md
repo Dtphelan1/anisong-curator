@@ -132,9 +132,9 @@ control, because the misses are where the user's judgement matters.
   automatically when the playlist is.
 - [x] **The same step after a re-sync** (just the new songs) and from **Link
   songs…** in Settings › Playlist (the whole playlist).
-- [x] **Passes with progress:** name matching runs by itself; "Also check
-  MyAnimeList" waits for **Run**. Built so a later pass (looking unlinked
-  songs up on Apple Music for their Japanese names) slots in.
+- [x] **Passes with progress:** name matching and the catalogue search run
+  by themselves; "Look up English titles on Apple Music" and "Also check
+  MyAnimeList" wait for **Run**, with their cost on the button.
 - [x] **Needs your call:** nearest guesses and weak name links, one key each
   (`1` link, `2` not it, `C` pick another song, `J`/`K`). Decisions stick.
 - [x] **"Leave the rest unlinked"** as the explicit way on, with the reminder

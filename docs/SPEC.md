@@ -718,9 +718,21 @@ the CommitLog?
      which are about what you watched. Pass 1 leaves these links alone
      except on a full relink, after which pass 2 finds them again from its
      cache. The theme picker can search all of AnimeThemes too.
-  3. **Apple Music lookup** (planned, optional): an English-titled song
-     looked up in the US store and then by the same id in the Japan store,
-     for its Japanese name. Not built.
+  3. **Apple Music lookup** (optional, waits for **Run**): a playlist from
+     a US library names some songs in English ("Where Our Blue Is"), which
+     no title comparison links to AnimeThemes' romaji or Japanese
+     ("Ao no Sumika", 青のすみか). Apple's catalog translates: each song still
+     unlinked is searched in the playlist's own store (the user's store
+     setting) and the result that is the same track is kept (same title and
+     version, artist ≥ 0.6, length within 3 s). Its id, the same in every
+     store, is then looked up in the Japan store (one request per 100
+     songs), whose names are the native ones. The names are saved on the
+     song (`storeNames`), so it's never looked up again, and passes 1 and 2
+     try them whenever the song's own names link nothing; the duplicate
+     check matches them too. Links found this way follow the same rules and
+     caps as any other. Cost: one search per song at the iTunes budget (20 a
+     minute, shared with matching), shown on the **Run** button ("~41 songs ·
+     about 3 min"). Measured on a real 392-song playlist: the 68 songs still unlinked after passes 1–2 took 4 minutes; 50 had different Japan-store names, and 18 of them linked (324 → 342 linked), all right or plausible on inspection.
 
   **Unlinked is not a problem:** insert songs, film songs and songs that
   aren't from an anime have no OP/ED to link to; they stay unlinked and

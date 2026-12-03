@@ -6,8 +6,9 @@ import type { Show, ThemeLookup } from '../types';
 import { db as defaultDb, loadShows, PLAYLIST_META, themeCache, type CuratorDB, type PlaylistUndo } from './db';
 import { parsePlaylist, type ParseResult } from './playlistImport';
 import { catalogLink, catalogLookup, type CatalogMapping } from './catalogSearch';
+import { lookUpStoreNames, type AppleLookupDeps } from './appleLookup';
 import {
-  appendAdds, computeStatus, idsOf, isManual, linkItem, needsLink, planImport, removeAdds, setManualLink,
+  appendAdds, computeStatus, idsOf, isManual, linkItem, needsLink, planImport, removeAdds, setManualLink, storeNameRows,
   type AppAdd, type ImportEvent, type ImportPreview, type LinkHit, type LinkProgress, type LinkScope,
   type PlaylistItem, type PlaylistMeta, type PlaylistStatus,
 } from './playlistLibrary';
@@ -93,6 +94,19 @@ export interface PlaylistLibrary {
    * to some items, e.g. a re-sync's new songs.
    */
   catalogLink(opts?: { only?: ReadonlySet<string> | null; onProgress?: (done: number, total: number) => void; fetchImpl?: typeof fetch }): Promise<{ linked: number; searched: number }>;
+  /**
+   * The Apple Music lookup pass: find each unlinked song's names in the
+   * Japan store (looked-up songs aren't asked again), then link again with
+   * them: the watch list, then all of AnimeThemes.
+   */
+  appleLookup(opts?: {
+    only?: ReadonlySet<string> | null;
+    /** The store the playlist came from. */
+    country?: string;
+    onProgress?: (done: number, total: number, label: string) => void;
+    deps?: Omit<AppleLookupDeps, 'onProgress'>;
+    fetchImpl?: typeof fetch;
+  }): Promise<{ looked: number; renamed: number; linked: number }>;
   /** Link in memory (for a preview, before saving). */
   linkPreview(items: PlaylistItem[], onProgress?: (p: LinkProgress) => void): Promise<PlaylistItem[]>;
   setLink(itemId: string, hit: LinkHit | null): Promise<void>;
@@ -217,6 +231,12 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
         let m: CatalogMapping;
         try {
           m = await catalogLookup({ position: it.position + 1, title: it.title, artist: it.artist, album: it.album, durationMs: it.durationMs }, list, { database, fetchImpl });
+          // Its Japan-store names (Apple Music lookup pass), when its own link nothing.
+          for (const alt of m.hits.length ? [] : storeNameRows(it)) {
+            const a = await catalogLookup(alt, list, { database, fetchImpl });
+            if (a.hits.length) { m = a; break; }
+            if (a.nearest && (!m.nearest || a.nearest.confidence > m.nearest.confidence)) m = { ...m, nearest: a.nearest };
+          }
         } catch (e) {
           // One failed search shouldn't stop the rest; the next run retries (failures aren't cached).
           lastError = (e as Error).message;
@@ -235,6 +255,25 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
         onProgress?.(i + 1, todo.length);
       }
       return { linked, searched: todo.length };
+    },
+
+    async appleLookup({ only = null, country = 'us', onProgress, deps, fetchImpl } = {}) {
+      const todo = (await getItems()).filter((it) => catalogTarget(it) && !it.storeNames && (!only || only.has(it.id)));
+      const names = await lookUpStoreNames(todo, country, { ...deps, onProgress: (d, t) => onProgress?.(d, t, 'Looking songs up on Apple Music') });
+      await database.transaction('rw', database.playlistItems, async () => {
+        for (const [id, storeNames] of names) {
+          const cur = await database.playlistItems.get(id);
+          if (cur) await database.playlistItems.put({ ...cur, storeNames });
+        }
+      });
+      const renamed = new Set([...names].filter(([, n]) => n.jp).map(([id]) => id));
+      if (!renamed.size) return { looked: names.size, renamed: 0, linked: 0 };
+      // Again with the new names: the watch list (cheap), then the catalogue for what's still unlinked.
+      onProgress?.(0, 1, 'Matching again with the Japanese names');
+      await lib.link({ scope: 'unlinked' });
+      await lib.catalogLink({ only: renamed, fetchImpl, onProgress: (d, t) => onProgress?.(d, t, 'Searching all of AnimeThemes with the Japanese names') });
+      const linked = (await getItems()).filter((it) => renamed.has(it.id) && it.link?.state === 'linked').length;
+      return { looked: names.size, renamed: renamed.size, linked };
     },
 
     async linkPreview(items, onProgress) {

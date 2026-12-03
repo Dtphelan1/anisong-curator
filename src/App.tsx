@@ -164,7 +164,7 @@ export function App() {
       {linkView ? (
         <>
           <div className="eyebrow">Link {linkView.focus ? 'the new songs' : 'your playlist'} to your shows</div>
-          <PlaylistLinkStep key={linkView.focus ? 'new' : 'all'} variant="settings" shows={anilist.shows}
+          <PlaylistLinkStep key={linkView.focus ? 'new' : 'all'} variant="settings" shows={anilist.shows} country={settings.country}
             focus={linkView.focus} scope={linkView.scope} onDone={() => setLinkView(null)} />
         </>
       ) : (
@@ -227,7 +227,7 @@ export function App() {
             onDone={() => markStep('playlist', 'done')} onSkip={() => markStep('playlist', 'skipped')} />
         )}
         linkSlot={(
-          <PlaylistLinkStep variant="setup" shows={anilist.shows}
+          <PlaylistLinkStep variant="setup" shows={anilist.shows} country={settings.country}
             onDone={() => markStep('link', 'done')} onSkip={() => markStep('link', 'skipped')} />
         )}
         ownActions={(page.step === 'playlist' && !playlist?.rowCount) || page.step === 'link'}

@@ -19,6 +19,8 @@ interface Props {
   scope?: LinkScope;
   /** Passes to run, in order. Required ones start by themselves; optional ones wait for Run. */
   passes?: LinkPass[];
+  /** The Apple Music store the playlist came from, for the Apple Music lookup. */
+  country?: string;
   onDone: () => void;
   /** Setup only: "Skip for now". */
   onSkip?: () => void;
@@ -32,7 +34,7 @@ type PassState = { status: 'idle' | 'running' | 'done' | 'error'; progress: Pass
  * one key at a time. Everything else stays as linked or unlinked; unlinked is
  * fine for songs from shows that aren't on the AniList list.
  */
-export function PlaylistLinkStep({ variant, shows, focus = null, scope = 'new', passes = DEFAULT_PASSES, onDone, onSkip }: Props) {
+export function PlaylistLinkStep({ variant, shows, focus = null, scope = 'new', passes = DEFAULT_PASSES, country, onDone, onSkip }: Props) {
   const { items, lib } = usePlaylistLibrary();
   const lookups = useThemeLookups();
   const showsById = useMemo(() => new Map(shows.map((s) => [s.anilistId, s])), [shows]);
@@ -55,7 +57,7 @@ export function PlaylistLinkStep({ variant, shows, focus = null, scope = 'new', 
     setState((s) => ({ ...s, [p.id]: { status: 'running', progress: null } }));
     try {
       await p.run({
-        lib, items: itemsRef.current, focus: focusSet, scope,
+        lib, items: itemsRef.current, focus: focusSet, scope, country,
         onProgress: (progress) => setState((s) => ({ ...s, [p.id]: { status: 'running', progress } })),
       });
       setState((s) => ({ ...s, [p.id]: { status: 'done', progress: null } }));
