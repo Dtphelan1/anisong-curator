@@ -710,7 +710,10 @@ the CommitLog?
   until confirmed:
   - **Same artist, credited differently:** folding romanization (Toono/Tono,
     Oohara/Ohara, Rentarou/Rentaro) and reading the name inside "(CV: …)",
-    the artists agree (≥ 0.9).
+    the artists agree (≥ 0.9). Last resort when they still don't: a
+    two-word romanized name in the other order, since Japanese names are
+    written family-name-first or last ("Nagi Yanagi" ~ "yanaginagi", "Aoi
+    Eir" ~ "Eir Aoi").
   - **Title only:** a near-exact title (≥ 0.95) that only one song on the list
     has (one show's TV and Blu-ray variants count once), when the theme has
     no artist on record (title ≥ 5 letters) or credits someone else, such as

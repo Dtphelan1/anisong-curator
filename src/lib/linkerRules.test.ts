@@ -5,7 +5,7 @@ import type { Show, Theme } from '../types';
 import { LINK_TRUSTED } from './playlistLibrary';
 import type { PlaylistRow } from './playlistImport';
 import { DEFAULT_ORDER, orderShows } from './ordering';
-import { aliasArtistSim, artistKeys, buildThemeIndex, CHECK_ME, inferTail, mapRow } from './tailInference';
+import { aliasArtistSim, artistAgreement, artistKeys, buildThemeIndex, CHECK_ME, inferTail, mapRow, swappedArtistKeys } from './tailInference';
 import { kanaToRomaji, romajiKey, skeleton } from './romaji';
 
 let songId = 1;
@@ -110,5 +110,23 @@ describe('check-me rules', () => {
     const r = inferTail({ rows: [row('Blue Lantern Parade', 'Some Singer')], index, ordered, direction: 'asc' });
     expect(r.suggestion).toBeNull();
     expect(r.unmatched).toBe(1);
+  });
+});
+
+describe('artist name order (last resort)', () => {
+  const keys = (n: string) => ({ keys: artistKeys([n]), swapped: swappedArtistKeys([n]) });
+  it('swaps two-word romanized names only', () => {
+    expect(swappedArtistKeys(['Nagi Yanagi'])).toEqual(['yanaginagi']);
+    expect(swappedArtistKeys(['yanaginagi', 'Official HIGE DANdism', 'キタニタツヤ'])).toEqual([]);
+  });
+  it('lifts family-name-first credits over the agreement bar', () => {
+    for (const [a, b] of [['yanaginagi', 'Nagi Yanagi'], ['Ohara Yuiko', 'Yuiko Oohara'], ['Aoi Eir', 'Eir Aoi']] as const) {
+      expect(aliasArtistSim(artistKeys([a]), artistKeys([b]))).toBeLessThan(0.9);
+      expect(artistAgreement(keys(a), keys(b))).toBe(1);
+    }
+  });
+  it('is not tried when the names already agree, and never helps unrelated names', () => {
+    expect(artistAgreement(keys('Tatsuya Kitani'), keys('Kitani Tatsuya'))).toBeCloseTo(aliasArtistSim(artistKeys(['Tatsuya Kitani']), artistKeys(['Kitani Tatsuya'])));
+    expect(artistAgreement(keys('Mika Nakashima'), keys('Nana Mizuki'))).toBeLessThan(0.5);
   });
 });
