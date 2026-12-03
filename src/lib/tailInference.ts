@@ -14,6 +14,7 @@ import { themeKey, type MatchResult } from './matching';
 import type { OrderedShow } from './ordering';
 import type { PlaylistRow } from './playlistImport';
 import { hasJapanese, kanaToRomaji, romajiKey, skeleton } from './romaji';
+import { readingSimilarity } from './kanji';
 
 /* ------------------------------------------------------------------ */
 /* Tunables                                                            */
@@ -438,17 +439,21 @@ function scriptHits(row: PlaylistRow, index: ThemeIndex): { hits: ThemeHit[]; ne
     if (seen.has(key)) continue;
     seen.add(key);
     const tsk = skeleton(t.songTitle);
-    const sim = Math.max(dice(reading, romajiKey(t.songTitle)), sk.length >= 3 && tsk.length >= 3 ? 0.9 * dice(sk, tsk) : 0);
+    // Kanji: the best of their possible readings (0 until the readings table is loaded).
+    const sim = Math.max(dice(reading, romajiKey(t.songTitle)), sk.length >= 3 && tsk.length >= 3 ? 0.9 * dice(sk, tsk) : 0, readingSimilarity(core, t.songTitle));
     cands.push({ show: e.show, theme: t, confidence: 0, method: 'fuzzy', titleSim: sim, artistSim: alias, mentionsShow: false, rule: 'script', sim });
   }
   if (!cands.length) return null;
   cands.sort((a, b) => b.sim - a.sim);
   const top = cands[0]!;
   const strip = ({ sim: _sim, ...h }: Cand): ThemeHit => h;
-  // Several shows can share the song; the lead is measured against other songs.
-  const rival = cands.find((c) => themeKey(c.theme) !== themeKey(top.theme));
+  // Several shows can share the song, sometimes as separate song entries
+  // with the same title (a season's OP reused as the next one's): the lead
+  // is measured against differently titled songs, and the link goes to each.
+  const sameSong = (c: Cand) => themeKey(c.theme) === themeKey(top.theme) || romajiKey(c.theme.songTitle ?? '') === romajiKey(top.theme.songTitle ?? '');
+  const rival = cands.find((c) => !sameSong(c));
   if (top.sim >= SCRIPT_MATCH.min && (!rival || top.sim - rival.sim >= SCRIPT_MATCH.lead)) {
-    const same = cands.filter((c) => themeKey(c.theme) === themeKey(top.theme));
+    const same = cands.filter(sameSong);
     return { hits: same.map((c) => strip({ ...c, confidence: 0.65 })), nearest: null };
   }
   // Not clearly ahead: offer it as a guess when plausible, or when it's the artist's only song.

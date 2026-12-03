@@ -146,6 +146,9 @@ control, because the misses are where the user's judgement matters.
   Links to shows off the list say "not on your AniList list"; they help the
   duplicate check but not the anime picker's coverage. The song picker can
   search the whole catalogue too.
+- [x] **Kanji titles:** a small local table of kanji readings (Unihan,
+  Jōyō kanji, ~23 KB, loaded only when linking) reads titles like 旅人の唄
+  as "Tabibito no Uta" for the Japanese-script rule. No API or dictionary.
 - [x] **Hide weak "nearest" guesses:** a guess now needs evidence (the artist
   agrees, a strong title with no contradicting artist, a near-exact title, or
   the show named). On a real playlist: all 13 right guesses kept, all 28

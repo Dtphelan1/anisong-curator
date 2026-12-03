@@ -762,8 +762,21 @@ the CommitLog?
     title (plus a consonant skeleton for loanwords, "ムーンリアライズ" ~
     "Moon Realize") is compared with that artist's themes; it links when the
     best reaches 0.5 and leads the artist's other songs by 0.15, and is
-    otherwise offered as a guess. Kanji aren't read, so kanji-heavy titles
-    mostly stay unlinked.
+    otherwise offered as a guess. A song reused under two entries (a
+    season's OP listed again for the next part, with its own song id) isn't
+    its own rival: the lead is measured against differently titled songs,
+    and the link goes to each entry.
+  - **Kanji readings:** kanji are read with a local table of the on and kun
+    readings of the 2,136 Jōyō kanji, from the Unicode Han Database (Unihan,
+    kJapaneseOn / kJapaneseKun; Unicode License), built by
+    `scripts/kanji-readings.py` and loaded only when linking (~23 KB
+    gzipped). No dictionary picks "the" reading, since song titles favour
+    unusual ones (来れ as "kitare"): every reading is a candidate, with
+    compound voicing (旅 + 人 → tabi-bito) and okurigana stems (行く → i +
+    ku), and a beam search keeps the readings closest to the romaji title
+    being compared. On the same playlist this linked 5 more songs, all
+    correct (旅人の唄 → "Tabibito no Uta", 風と行く道 → "Kaze to Iku Michi"),
+    with no other link changed.
 
   Measured on a real 392-song playlist against its owner's list: 287 linked
   before, 307 after (20 check-me links, all correct on inspection), with no

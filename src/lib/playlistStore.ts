@@ -7,6 +7,7 @@ import { db as defaultDb, loadShows, PLAYLIST_META, themeCache, type CuratorDB, 
 import { parsePlaylist, type ParseResult } from './playlistImport';
 import { catalogLink, catalogLookup, type CatalogMapping } from './catalogSearch';
 import { lookUpStoreNames, type AppleLookupDeps } from './appleLookup';
+import { loadKanjiReadings } from './kanji';
 import {
   appendAdds, computeStatus, idsOf, isManual, linkItem, needsLink, planImport, removeAdds, setManualLink, storeNameRows,
   type AppAdd, type ImportEvent, type ImportPreview, type LinkHit, type LinkProgress, type LinkScope,
@@ -133,6 +134,7 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
 
   async function linkOnce({ scope = 'new', jikan = false }: LinkOptions): Promise<void> {
     const shows = (await loadShows(database)).shows;
+    await loadKanjiReadings();
     if (!shows.length) return;
     const todo = (await getItems()).filter((it) => needsLink(it, scope));
     if (!todo.length) return;
@@ -223,6 +225,7 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
     },
 
     async catalogLink({ only = null, onProgress, fetchImpl } = {}) {
+      await loadKanjiReadings();
       const list = new Map((await loadShows(database)).shows.map((s) => [s.anilistId, s]));
       const todo = (await getItems()).filter((it) => catalogTarget(it) && (!only || only.has(it.id)));
       let linked = 0;
@@ -277,6 +280,7 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
     },
 
     async linkPreview(items, onProgress) {
+      await loadKanjiReadings();
       const shows = (await loadShows(database)).shows;
       if (!shows.length) return items;
       const { index } = await themeIndexFor(shows, { database, onProgress });
