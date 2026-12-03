@@ -9,10 +9,11 @@
 import type { Show, Theme } from '../types';
 import { displayTitle } from './anilist';
 import type { ItunesTrack } from './itunes';
-import { coreTitle, normalize, scoreTrack, THRESHOLD, type ThemeContext } from './matcher';
+import { coreTitle, dice, normalize, scoreTrack, splitArtists, THRESHOLD, trackFlags, type ThemeContext } from './matcher';
 import { themeKey, type MatchResult } from './matching';
 import type { OrderedShow } from './ordering';
 import type { PlaylistRow } from './playlistImport';
+import { hasJapanese, kanaToRomaji, romajiKey, skeleton } from './romaji';
 
 /* ------------------------------------------------------------------ */
 /* Tunables                                                            */
@@ -25,6 +26,29 @@ export const ACCEPT = 0.6;
 export const MENTION_BONUS = 0.1;
 /** Below this title similarity scoreTrack halves the score, so no theme can pass ACCEPT. */
 const MIN_TITLE_SIM = 0.5;
+
+/*
+ * "Check me" rules: links the plain rule rejects but that are probably right.
+ * They stay below LINK_TRUSTED (0.8, playlistLibrary.ts), so they go to the
+ * "Link your playlist" step for confirmation and don't count for duplicate
+ * checks until confirmed.
+ */
+/** Ceiling for every check-me link. */
+export const CHECK_ME = 0.78;
+/** Artist names that agree after folding romanization and (CV: …) credits. */
+export const ALIAS_ARTIST = 0.9;
+/** "Near-exact" title for the title-only rule. */
+export const TITLE_ONLY = 0.95;
+/** Compact length a title-only link needs: theme without artists / crediting someone else / a one-word title. */
+export const TITLE_ONLY_MIN = { noArtist: 5, otherArtist: 8, singleWord: 10 };
+/** Too common to link on the title alone, however unique on the list (compact, normalized). */
+export const GENERIC_TITLES = new Set([
+  'again', 'hikari', 'blue', 'trigger', 'dream', 'dreams', 'wish', 'hero', 'home', 'smile', 'start', 'sora', 'yume',
+  'light', 'kizuna', 'answer', 'sign', 'promise', 'memories', 'future', 'brave', 'shine', 'believe', 'destiny', 'world',
+  'colors', 'stay', 'only', 'friends', 'paradise', 'tomorrow', 'forever', 'galaxy', 'secret', 'sunny', 'rain',
+]);
+/** Script-mismatch rule: reading similarity to link, its lead over the artist's next song, and the floor for a guess. */
+export const SCRIPT_MATCH = { min: 0.5, lead: 0.15, guess: 0.25 };
 
 /* ------------------------------------------------------------------ */
 /* Show titles                                                         */
@@ -192,6 +216,8 @@ export interface ThemeHit {
   titleSim: number;
   artistSim: number;
   mentionsShow: boolean;
+  /** Which check-me rule produced it, when one did. */
+  rule?: 'alias-artist' | 'title-only' | 'script';
 }
 
 export interface RowMapping {
@@ -226,9 +252,146 @@ export function mapRow(row: PlaylistRow, index: ThemeIndex, exact: Map<string, s
   // A title-only match ("Personal" by someone else) is not evidence: need the
   // artist, or the show named in the title/album.
   const accepted = scored.filter((h) => h.confidence >= ACCEPT && (h.artistSim >= 0.6 || h.mentionsShow));
-  const best = accepted[0];
-  if (!best) return { row, hits: [], nearest: scored[0] ?? null };
-  return { row, hits: accepted.filter((h) => h.confidence >= best.confidence - 1e-9), nearest: null };
+  if (accepted.length) return { row, hits: ties(accepted), nearest: null };
+
+  // Check-me rules, strongest first. Their links stay below LINK_TRUSTED.
+  const checkMe = aliasArtistHits(row, scored) ?? titleOnlyHits(row, scored);
+  if (checkMe) return { row, hits: checkMe, nearest: null };
+  const script = scriptHits(row, index);
+  if (script?.hits.length) return { row, hits: script.hits, nearest: null };
+  const nearest = [scored[0], script?.nearest].filter((h): h is ThemeHit => !!h).sort((a, b) => b.confidence - a.confidence)[0] ?? null;
+  return { row, hits: [], nearest };
+}
+
+const ties = (hits: ThemeHit[]) => hits.filter((h) => h.confidence >= hits[0]!.confidence - 1e-9);
+
+/* ------------------------------------------------------------------ */
+/* Check-me rules                                                      */
+/* ------------------------------------------------------------------ */
+
+const CV = /[(（]\s*cv\s*[.:：]?\s*([^)）]*)[)）]/gi;
+
+/**
+ * Folded artist names: each credited artist, plus the voice actor inside
+ * "(CV: …)", with romanization folded (Toono/Tono, Oohara/Ohara,
+ * Rentarou/Rentaro), "feat." credits split off and a leading "the" dropped.
+ */
+export function artistKeys(names: string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of names) {
+    const s = raw.normalize('NFKC');
+    const voiced = [...s.matchAll(CV)].flatMap((m) => splitArtists(m[1] ?? ''));
+    const credited = splitArtists(s.replace(CV, ' ').replace(/[(（][^)）]*[)）]/g, ' '));
+    for (const p of [...voiced, ...credited]) {
+      const k = romajiKey(p.replace(/^the\s+/i, ''));
+      if (k.length >= 2) out.add(k);
+    }
+  }
+  return [...out];
+}
+
+/** Best agreement between two sets of folded artist names (0–1). */
+export function aliasArtistSim(a: string[], b: string[]): number {
+  let best = 0;
+  for (const x of a) for (const y of b) best = Math.max(best, x === y ? 1 : dice(x, y));
+  return best;
+}
+
+const themeArtistKeys = new WeakMap<Theme, string[]>();
+function keysOfTheme(t: Theme): string[] {
+  let k = themeArtistKeys.get(t);
+  if (!k) themeArtistKeys.set(t, (k = artistKeys([...t.artists, ...t.artistsNative])));
+  return k;
+}
+const rowArtistKeys = (row: PlaylistRow) => artistKeys([row.artist, ...[...row.title.matchAll(FEAT_IN_TITLE)].map((m) => m[1]!)]);
+
+/** Same title, and the artists agree once romanization and (CV: …) are folded. */
+function aliasArtistHits(row: PlaylistRow, scored: ThemeHit[]): ThemeHit[] | null {
+  const mine = rowArtistKeys(row);
+  const hits: ThemeHit[] = [];
+  for (const h of scored) {
+    if (h.artistSim >= 0.6) continue;
+    const alias = aliasArtistSim(mine, keysOfTheme(h.theme));
+    if (alias < ALIAS_ARTIST) continue;
+    // Re-score with the folded artist in place of the raw one (artist weight 0.3).
+    const confidence = Math.min(CHECK_ME, h.confidence + 0.3 * (alias - h.artistSim));
+    if (confidence >= ACCEPT) hits.push({ ...h, confidence, artistSim: alias, rule: 'alias-artist' });
+  }
+  hits.sort((a, b) => b.confidence - a.confidence);
+  return hits.length ? ties(hits) : null;
+}
+
+/**
+ * A near-exact, distinctive title that only one song on the list has, when
+ * the artist can't confirm it: the theme has no artist on record, or credits
+ * someone else (a character, a producer, a group's other name).
+ */
+function titleOnlyHits(row: PlaylistRow, scored: ThemeHit[]): ThemeHit[] | null {
+  const core = coreTitle(row.title);
+  const compact = core.replace(/\s+/g, '');
+  if (GENERIC_TITLES.has(compact)) return null;
+  // One English word ("Personal", "Inferno") is too easily someone
+  // else's song; those stay guesses. Covers and karaoke never qualify.
+  if (!/\s/.test(core) && compact.length < TITLE_ONLY_MIN.singleWord) return null;
+  if (trackFlags(rowAsTrack(row)).some((f) => f === 'cover' || f === 'karaoke' || f === 'instrumental')) return null;
+  // Unique on the list: one song, or one show's variants of it (OP1 / OP1-BD).
+  const close = scored.filter((h) => h.titleSim >= 0.9);
+  if (!close.length) return null;
+  if (new Set(close.map((h) => themeKey(h.theme))).size > 1 && new Set(close.map((h) => h.show.anilistId)).size > 1) return null;
+  const hits = close
+    .filter((h) => h.titleSim >= TITLE_ONLY)
+    .flatMap((h): ThemeHit[] => {
+      const noArtist = !h.theme.artists.length && !h.theme.artistsNative.length;
+      if (compact.length < (noArtist ? TITLE_ONLY_MIN.noArtist : TITLE_ONLY_MIN.otherArtist)) return [];
+      return [{ ...h, confidence: noArtist ? 0.7 : 0.65, rule: 'title-only' }];
+    });
+  return hits.length ? ties(hits) : null;
+}
+
+/**
+ * The row's title is in Japanese script and the theme only has romaji, so
+ * their bigrams never meet. Anchor on the artist (folded as above), then
+ * compare a kana → romaji reading of the row's title with each of that
+ * artist's themes; katakana loanwords also get a consonant-skeleton
+ * comparison ("ムーンリアライズ" ~ "Moon Realize"). Kanji stay as they are,
+ * so a kanji-heavy title usually ends up as a guess, not a link.
+ */
+function scriptHits(row: PlaylistRow, index: ThemeIndex): { hits: ThemeHit[]; nearest: ThemeHit | null } | null {
+  const core = coreTitle(row.title);
+  if (!hasJapanese(core)) return null;
+  const mine = rowArtistKeys(row);
+  if (!mine.length) return null;
+  const romaji = kanaToRomaji(core);
+  const reading = romajiKey(romaji);
+  const sk = skeleton(romaji);
+  type Cand = ThemeHit & { sim: number };
+  const cands: Cand[] = [];
+  const seen = new Set<string>();
+  for (const e of index.entries) {
+    const t = e.theme;
+    if (!t.songTitle || (t.songTitleNative && hasJapanese(t.songTitleNative))) continue;
+    const alias = aliasArtistSim(mine, keysOfTheme(t));
+    if (alias < ALIAS_ARTIST) continue;
+    const key = `${e.show.anilistId}:${t.slug}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const tsk = skeleton(t.songTitle);
+    const sim = Math.max(dice(reading, romajiKey(t.songTitle)), sk.length >= 3 && tsk.length >= 3 ? 0.9 * dice(sk, tsk) : 0);
+    cands.push({ show: e.show, theme: t, confidence: 0, method: 'fuzzy', titleSim: sim, artistSim: alias, mentionsShow: false, rule: 'script', sim });
+  }
+  if (!cands.length) return null;
+  cands.sort((a, b) => b.sim - a.sim);
+  const top = cands[0]!;
+  const strip = ({ sim: _sim, ...h }: Cand): ThemeHit => h;
+  // Several shows can share the song; the lead is measured against other songs.
+  const rival = cands.find((c) => themeKey(c.theme) !== themeKey(top.theme));
+  if (top.sim >= SCRIPT_MATCH.min && (!rival || top.sim - rival.sim >= SCRIPT_MATCH.lead)) {
+    const same = cands.filter((c) => themeKey(c.theme) === themeKey(top.theme));
+    return { hits: same.map((c) => strip({ ...c, confidence: 0.65 })), nearest: null };
+  }
+  // Not clearly ahead: offer it as a guess when plausible, or when it's the artist's only song.
+  const plausible = top.sim >= SCRIPT_MATCH.guess || !rival;
+  return { hits: [], nearest: plausible ? strip({ ...top, confidence: Math.round((0.3 + 0.25 * top.sim) * 1000) / 1000 }) : null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -284,7 +447,9 @@ export function inferTail({ rows, index, ordered, direction, matches = [], n = T
   const recency = (i: number) => (direction === 'asc' ? i : ordered.length - 1 - i);
 
   const tail: TailRow[] = rows.slice(-Math.max(1, n)).map((row) => {
-    const m = mapRow(row, index, exact);
+    const mapped = mapRow(row, index, exact);
+    // A check-me link (unconfirmed) is no evidence for the bound: treat it as unmapped.
+    const m: RowMapping = mapped.hits.some((h) => h.rule) ? { row, hits: [], nearest: mapped.hits[0] ?? null } : mapped;
     const inOrder = m.hits.filter((h) => pos.has(h.show.anilistId));
     const pick = inOrder.length
       ? inOrder.reduce((a, b) => (recency(pos.get(b.show.anilistId)!) < recency(pos.get(a.show.anilistId)!) ? b : a))
