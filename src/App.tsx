@@ -251,7 +251,7 @@ export function App() {
     body = (
       <main className="page-pad">
       <PlaylistPage
-        key={playlistFilter} shows={anilist.shows} initialFilter={playlistFilter}
+        key={playlistFilter} shows={anilist.shows} initialFilter={playlistFilter} country={settings.country}
         onBack={() => navigate({ page: { name: 'anime' } })}
         onResync={() => openSettings('playlist')}
         onReviewShow={(id) => {
