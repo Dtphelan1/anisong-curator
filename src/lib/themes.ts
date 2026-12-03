@@ -20,6 +20,7 @@ export const ANIMETHEMES_BATCH = 50;
 export const ANIMETHEMES_QUERY = /* GraphQL */ `
   query ($id: [Int!]) {
     findAnimeByExternalSite(site: ANILIST, id: $id) {
+      slug
       resources { nodes { site externalId } }
       animethemes {
         type sequence slug
@@ -38,6 +39,8 @@ export const ANIMETHEMES_QUERY = /* GraphQL */ `
 export interface AtGqlResponse {
   data?: {
     findAnimeByExternalSite?: {
+      /** For a link to the theme's page on animethemes.moe. */
+      slug?: string;
       resources: { nodes: { site: string; externalId: number | null }[] };
       animethemes: {
         type: string;
@@ -58,6 +61,47 @@ export interface AtGqlResponse {
 
 const KINDS: ThemeKind[] = ['OP', 'ED', 'IN'];
 
+/** One AnimeThemes GraphQL theme (the shape both the list lookup and the catalogue search select). */
+export type AtGqlTheme = NonNullable<NonNullable<AtGqlResponse['data']>['findAnimeByExternalSite']>[number]['animethemes'][number];
+
+/** An AnimeThemes theme as the app's Theme, for one show. */
+export function themeFromAt(t: AtGqlTheme, anilistId: number, animeSlug?: string): Theme {
+  const song = t.song;
+  const links = Object.fromEntries((song?.resources.nodes ?? []).map((r) => [r.site, r.link]));
+  // Group members can appear as separate performances; dedupe names.
+  const artists = [...new Set((song?.performances ?? []).map((p) => p.artist?.name?.main).filter((n): n is string => !!n))];
+  const artistsNative = [...new Set((song?.performances ?? []).map((p) => p.artist?.name?.native).filter((n): n is string => !!n && !artists.includes(n)))];
+  const episodes = t.animethemeentries.map((e) => e.episodes).filter(Boolean).join(', ') || null;
+  return {
+    slug: t.slug,
+    anilistId,
+    kind: (KINDS.includes(t.type as ThemeKind) ? t.type : 'IN') as ThemeKind,
+    sequence: t.sequence ?? 1,
+    songId: song?.id ?? null,
+    songTitle: song?.title.romaji ?? null,
+    songTitleNative: song?.title.native && song.title.native !== song.title.romaji ? song.title.native : null,
+    artists,
+    artistsNative,
+    episodes,
+    appleMusicUrl: links.APPLE_MUSIC ?? null,
+    source: 'animethemes',
+    ...(animeSlug ? { animeSlug } : {}),
+  };
+}
+
+/**
+ * Where to watch the OP/ED, to confirm it's the song you remember: the
+ * theme's page on animethemes.moe when the anime's slug is known, else a
+ * search there for the song.
+ */
+export function animeThemesUrl(theme: Pick<Theme, 'slug' | 'animeSlug' | 'source' | 'songTitle' | 'songTitleNative'>, showTitle = ''): string {
+  if (theme.source === 'animethemes' && theme.animeSlug) {
+    return `https://animethemes.moe/anime/${encodeURIComponent(theme.animeSlug)}/${encodeURIComponent(theme.slug)}`;
+  }
+  const q = theme.songTitle ?? theme.songTitleNative ?? showTitle;
+  return `https://animethemes.moe/search?q=${encodeURIComponent(q)}`;
+}
+
 /** Map a findAnimeByExternalSite response onto the requested AniList ids. */
 export function mapAnimeThemes(body: AtGqlResponse, requested: number[]): Map<number, Theme[]> {
   const want = new Set(requested);
@@ -67,28 +111,7 @@ export function mapAnimeThemes(body: AtGqlResponse, requested: number[]): Map<nu
       .filter((r) => r.site === 'ANILIST' && r.externalId !== null && want.has(r.externalId))
       .map((r) => r.externalId as number);
     for (const anilistId of ids) {
-      const themes = a.animethemes.map<Theme>((t) => {
-        const song = t.song;
-        const links = Object.fromEntries((song?.resources.nodes ?? []).map((r) => [r.site, r.link]));
-        // Group members can appear as separate performances; dedupe names.
-        const artists = [...new Set((song?.performances ?? []).map((p) => p.artist?.name?.main).filter((n): n is string => !!n))];
-        const artistsNative = [...new Set((song?.performances ?? []).map((p) => p.artist?.name?.native).filter((n): n is string => !!n && !artists.includes(n)))];
-        const episodes = t.animethemeentries.map((e) => e.episodes).filter(Boolean).join(', ') || null;
-        return {
-          slug: t.slug,
-          anilistId,
-          kind: (KINDS.includes(t.type as ThemeKind) ? t.type : 'IN') as ThemeKind,
-          sequence: t.sequence ?? 1,
-          songId: song?.id ?? null,
-          songTitle: song?.title.romaji ?? null,
-          songTitleNative: song?.title.native && song.title.native !== song.title.romaji ? song.title.native : null,
-          artists,
-          artistsNative,
-          episodes,
-          appleMusicUrl: links.APPLE_MUSIC ?? null,
-          source: 'animethemes',
-        };
-      });
+      const themes = a.animethemes.map((t) => themeFromAt(t, anilistId, a.slug));
       out.set(anilistId, [...(out.get(anilistId) ?? []), ...themes]);
     }
   }

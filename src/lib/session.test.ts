@@ -1,7 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import type { Decision } from './db';
 import type { DupHit, ExportItem, ExportPlan } from './dedupe';
-import { EMPTY_SESSION, groupByShow, nextPhase, parseSession, partition, phaseOf, sessionScope, summarize, wholeShowLaterKeys } from './session';
+import {
+  decisionVerb, EMPTY_SESSION, groupByShow, nextPhase, parseSession, partition, phaseOf, pushUndo, sessionScope, summarize, UNDO_LIMIT,
+  wholeShowLaterKeys, type UndoEntry,
+} from './session';
+
+describe('undo', () => {
+  const entry = (id: number): UndoEntry => ({ id, pass: 'review', focus: `k${id}`, prev: [[`k${id}`, undefined]], verb: 'Kept', title: `Song ${id}` });
+  it('keeps the last UNDO_LIMIT entries, newest last', () => {
+    let s: UndoEntry[] = [];
+    for (let i = 1; i <= UNDO_LIMIT + 3; i++) s = pushUndo(s, entry(i));
+    expect(s).toHaveLength(UNDO_LIMIT);
+    expect(s[0]!.id).toBe(4);
+    expect(s.at(-1)!.id).toBe(UNDO_LIMIT + 3);
+  });
+  it('words each decision the way the toast shows it', () => {
+    expect(decisionVerb({ decision: 'keep' }, { pass: 'review', held: false })).toBe('Kept');
+    expect(decisionVerb({ decision: 'keep' }, { pass: 'review', held: true })).toBe('Kept (held back)');
+    expect(decisionVerb({ decision: 'keep', addAnyway: true }, { pass: 'review', held: true })).toBe('Added anyway');
+    expect(decisionVerb({ decision: 'keep', addAnyway: true }, { pass: 'have', held: true })).toBe('Added anyway');
+    expect(decisionVerb({ decision: 'skip' }, { pass: 'have', held: true })).toBe('Skipped');
+    expect(decisionVerb({ decision: 'later' }, { pass: 'review', held: false })).toBe('Later');
+  });
+});
 
 const hit = (p: Partial<DupHit> = {}): DupHit => ({
   source: 'playlist', tier: 'duplicate', score: 1, titleSim: 1, artistSim: 1, durationDeltaMs: 0,

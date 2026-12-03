@@ -146,12 +146,16 @@ export function indexRows(rows: PlaylistRow[], { artistsKnown = true }: { artist
   const byTheme = new Map<string, { row: PlaylistRow; cut: string }[]>();
   for (const row of rows) {
     for (const k of row.themeKeys ?? []) byTheme.set(k, [...(byTheme.get(k) ?? []), { row, cut: cutFlags(row.title) }]);
-    const core = coreTitle(row.title);
-    if (!compact(core)) continue;
-    const g = grams(core);
-    const i = prepared.length;
-    prepared.push({ row, core, grams: g.total, artists: prepareArtists(artistsKnown && row.artist ? [row.artist] : []), cut: cutFlags(row.title) });
-    for (const [gram, n] of g.counts) { const p = postings.get(gram); p ? p.push(i, n) : postings.set(gram, [i, n]); }
+    // The row's own names, then any other names it's known by (the Japan
+    // store's): each is a lookup entry, and a hit on any reports the row.
+    for (const name of [{ title: row.title, artist: row.artist }, ...(row.altNames ?? [])]) {
+      const core = coreTitle(name.title);
+      if (!compact(core)) continue;
+      const g = grams(core);
+      const i = prepared.length;
+      prepared.push({ row, core, grams: g.total, artists: prepareArtists(artistsKnown && name.artist ? [name.artist] : []), cut: cutFlags(row.title) });
+      for (const [gram, n] of g.counts) { const p = postings.get(gram); p ? p.push(i, n) : postings.set(gram, [i, n]); }
+    }
   }
   return { rows: prepared, postings, byTheme, artistsKnown, size: rows.length };
 }

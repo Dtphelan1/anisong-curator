@@ -14,7 +14,8 @@ import { AppHeader, type Crumb } from './components/shell/AppHeader';
 import { SettingsPanel } from './components/settings/SettingsPanel';
 import { ago } from './components/settings/sections';
 import { SetupStepPage, Welcome } from './pages/Setup';
-import { PlaylistChip, PlaylistImport, PlaylistPage, type PlaylistFilter } from './components/playlist';
+import { PlaylistChip, PlaylistImport, PlaylistLinkStep, PlaylistPage, type PlaylistFilter } from './components/playlist';
+import type { LinkScope } from './lib/playlistLibrary';
 import { useCoverage, useLastShowSuggestion, usePlaylistLibrary, usePlaylistSnapshot } from './lib/usePlaylistLibrary';
 import { AnimePage } from './pages/AnimePage';
 import type { LookupState } from './components/anime/LookupFooter';
@@ -68,6 +69,8 @@ export function App() {
   const suggestion = useLastShowSuggestion(anilist.shows);
   const coverage = useCoverage();
   const [playlistFilter, setPlaylistFilter] = useState<PlaylistFilter>('all');
+  /** Settings › Playlist's linking step: after a re-sync (its new songs), or "Link songs…" (all). */
+  const [linkView, setLinkView] = useState<{ focus: string[] | null; scope: LinkScope } | null>(null);
   const [lookup, setLookup] = useState<LookupState | null>(null);
   /** Bumped to cancel a lookup: results from an older run are ignored. */
   const lookupRun = useRef(0);
@@ -118,11 +121,18 @@ export function App() {
   const closeSettings = () => navigate({ settings: null });
   const markStep = (step: SetupStep, state: StepState) => {
     const steps = { ...settings.onboarding.steps, [step]: state };
+    // No playlist, nothing to link: skipping the playlist skips linking. A
+    // playlist imported later (Back, then import) brings the link step back.
+    if (step === 'playlist') {
+      if (state === 'skipped') steps.link = 'skipped';
+      else if (steps.link === 'skipped') delete steps.link;
+    }
     const onboarding = { ...settings.onboarding, steps, completedAt: settings.onboarding.completedAt };
     const done = isSetupComplete(onboarding);
     if (done && !onboarding.completedAt) onboarding.completedAt = Date.now();
     update({ onboarding });
-    const next = SETUP_STEPS[SETUP_STEPS.indexOf(step) + 1] ?? nextSetupStep(onboarding);
+    // The next step that isn't settled, in order (an auto-skipped one is passed over).
+    const next = SETUP_STEPS.slice(SETUP_STEPS.indexOf(step) + 1).find((s) => !steps[s]) ?? nextSetupStep(onboarding);
     navigate({ page: done || !next ? { name: 'anime' } : { name: 'setup', step: next } });
   };
   const rerunSetup = () => {
@@ -148,9 +158,19 @@ export function App() {
             {!playlist.ordered && <span className="muted"> · in import order</span>}
           </span>
           <button className="btn-line" onClick={() => { setPlaylistFilter('all'); navigate({ page: { name: 'playlist' }, settings: null }); }}>Open playlist</button>
+          {!linkView && <button className="btn-line" onClick={() => setLinkView({ focus: null, scope: 'unlinked' })}>Link songs…</button>}
         </div>
       )}
-      <PlaylistImport variant="settings" shows={anilist.shows} playlistName={settings.playlistName} />
+      {linkView ? (
+        <>
+          <div className="eyebrow">Link {linkView.focus ? 'the new songs' : 'your playlist'} to your shows</div>
+          <PlaylistLinkStep key={linkView.focus ? 'new' : 'all'} variant="settings" shows={anilist.shows} country={settings.country}
+            focus={linkView.focus} scope={linkView.scope} onDone={() => setLinkView(null)} />
+        </>
+      ) : (
+        <PlaylistImport variant="settings" shows={anilist.shows} playlistName={settings.playlistName}
+          onDone={({ addedIds }) => { if (addedIds.length) setLinkView({ focus: addedIds, scope: 'new' }); }} />
+      )}
     </div>
   );
 
@@ -206,7 +226,11 @@ export function App() {
           <PlaylistImport variant="setup" shows={anilist.shows} playlistName={settings.playlistName}
             onDone={() => markStep('playlist', 'done')} onSkip={() => markStep('playlist', 'skipped')} />
         )}
-        ownActions={page.step === 'playlist' && !playlist?.rowCount}
+        linkSlot={(
+          <PlaylistLinkStep variant="setup" shows={anilist.shows} country={settings.country}
+            onDone={() => markStep('link', 'done')} onSkip={() => markStep('link', 'skipped')} />
+        )}
+        ownActions={(page.step === 'playlist' && !playlist?.rowCount) || page.step === 'link'}
         onStep={(state) => markStep(page.step, state)}
         onBack={() => navigate({ page: i > 0 ? { name: 'setup', step: SETUP_STEPS[i - 1]! } : { name: 'welcome' } })}
       />
@@ -227,7 +251,7 @@ export function App() {
     body = (
       <main className="page-pad">
       <PlaylistPage
-        key={playlistFilter} shows={anilist.shows} initialFilter={playlistFilter}
+        key={playlistFilter} shows={anilist.shows} initialFilter={playlistFilter} country={settings.country}
         onBack={() => navigate({ page: { name: 'anime' } })}
         onResync={() => openSettings('playlist')}
         onReviewShow={(id) => {

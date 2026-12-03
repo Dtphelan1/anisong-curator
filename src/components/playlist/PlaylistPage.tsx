@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Show, Theme, ThemeLookup } from '../../types';
+import type { Show, ThemeLookup } from '../../types';
 import { displayTitle } from '../../lib/anilist';
 import { normalize } from '../../lib/matcher';
 import { themeKey } from '../../lib/matching';
 import { watchKey, type LinkHit, type PlaylistItem } from '../../lib/playlistLibrary';
-import { themeLabel } from '../../lib/themeLabel';
-import { hitLabel, slugLabel, usePlaylistLibrary, useThemeLookups } from '../../lib/usePlaylistLibrary';
+import { hitLabel, offListNote, slugLabel, usePlaylistLibrary, useThemeLookups } from '../../lib/usePlaylistLibrary';
 import { isTyping, mmss, ShowCover } from '../review/common';
 import { addsState } from './PlaylistChip';
+import { ThemePicker, themeEntries, type ThemeEntry } from './ThemePicker';
+import { RowPreview } from './RowPreview';
 import './playlist.css';
 
 export type PlaylistFilter = 'all' | 'show' | 'unlinked' | 'unseen';
@@ -21,20 +22,19 @@ interface Props {
   /** Start a review of a show's missing songs. Hidden when absent. */
   onReviewShow?: (anilistId: number) => void;
   initialFilter?: PlaylistFilter;
+  /** The Apple Music store, for a row's ▶ preview. */
+  country?: string;
 }
 
 const fmtDate = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
 const fmtMonth = (s: Show) => (s.completedAt.year ? new Date(s.completedAt.year, (s.completedAt.month ?? 1) - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '');
-
-/** A theme to link to: show + theme, for the picker and ghost rows. */
-interface ThemeEntry { show: Show; theme: Theme; key: string }
 
 /**
  * "Your playlist": every song in playlist order with what it's linked to,
  * by show (with each show's missing openings/endings as ghost rows), the
  * unlinked ones, and adds not seen in a sync. Fix a link on the right.
  */
-export function PlaylistPage({ shows, onBack, onResync, onReviewShow, initialFilter = 'all' }: Props) {
+export function PlaylistPage({ shows, onBack, onResync, onReviewShow, initialFilter = 'all', country = 'us' }: Props) {
   const { status, items, lib } = usePlaylistLibrary();
   const lookups = useThemeLookups();
   const [filter, setFilter] = useState<PlaylistFilter>(initialFilter);
@@ -226,7 +226,7 @@ export function PlaylistPage({ shows, onBack, onResync, onReviewShow, initialFil
 
         <aside className="pl-detail" aria-label="Song">
           {current
-            ? <Detail it={current} showsById={showsById} allThemes={allThemes} lookups={lookups} syncedAt={syncedAt} unseen={unseenIds.has(current.id)}
+            ? <Detail it={current} showsById={showsById} allThemes={allThemes} lookups={lookups} syncedAt={syncedAt} unseen={unseenIds.has(current.id)} country={country}
                 onLink={(hit) => lib.setLink(current.id, hit)} />
             : <p className="muted">Pick a song.</p>}
         </aside>
@@ -255,16 +255,16 @@ const VIA: Record<string, string> = {
   'add-log': 'Added by the app from your review',
   exact: 'Same track as a match you reviewed',
   fuzzy: 'Matched by name: title and artist (or the show) agree',
+  catalog: 'Found by searching all of AnimeThemes: title and artist (or the show) agree',
   manual: 'Linked by you',
 };
 
-function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }: {
+function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, country, onLink }: {
   it: PlaylistItem; showsById: Map<number, Show>; allThemes: ThemeEntry[]; lookups: Map<number, ThemeLookup>;
-  syncedAt: number | null; unseen: boolean; onLink: (hit: LinkHit | null) => void;
+  syncedAt: number | null; unseen: boolean; country: string; onLink: (hit: LinkHit | null) => void;
 }) {
   const [picking, setPicking] = useState(false);
-  const [q, setQ] = useState('');
-  useEffect(() => { setPicking(false); setQ(''); }, [it.id]);
+  useEffect(() => { setPicking(false); }, [it.id]);
   const l = it.link;
   const linked = l?.state === 'linked' ? l : null;
   const nearest = l?.state === 'unlinked' ? l.nearest : null;
@@ -275,13 +275,6 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
   const origin = it.origin === 'app'
     ? `#${it.position + 1} · added by the app ${fmtDate(it.addedAt)}${unseen ? ` · not in the ${fmtDate(syncedAt)} sync` : ''}`
     : `#${it.position + 1}${syncedAt ? ` · from the ${fmtDate(syncedAt)} sync` : ''}`;
-
-  const results = useMemo(() => {
-    const nq = normalize(q);
-    const pool = !nq && nearest?.anilistId != null ? allThemes.filter((e) => e.show.anilistId === nearest.anilistId) : allThemes;
-    if (!nq) return pool.slice(0, 8);
-    return pool.filter((e) => normalize(`${displayTitle(e.show)} ${e.theme.songTitle ?? ''} ${e.theme.artists.join(' ')}`).includes(nq)).slice(0, 30);
-  }, [q, allThemes, nearest]);
 
   return (
     <>
@@ -300,11 +293,13 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
               {hitShow && <ShowCover show={hitShow} size="lg" />}
               <div>
                 <h3>{hitLabel(hit, showsById)}</h3>
-                {hitTheme && <div className="small">{hitTheme.songTitle} · {hitTheme.artists.join(', ')}</div>}
+                {hitTheme
+                  ? <div className="small">{hitTheme.songTitle} · {hitTheme.artists.join(', ')}</div>
+                  : hit.offList?.song && <div className="small">{hit.offList.song}{hit.offList.artists?.length ? ` · ${hit.offList.artists.join(', ')}` : ''}</div>}
                 {linked.hits.length > 1 && <div className="muted small">Also {linked.hits.slice(1).map((h) => hitLabel(h, showsById)).join(', ')}</div>}
               </div>
             </div>
-            <p className="muted small">{VIA[linked.via]}{linked.via === 'fuzzy' ? ` · ${Math.round(linked.confidence * 100)}%` : ''}</p>
+            <p className="muted small">{VIA[linked.via]}{linked.via === 'fuzzy' || linked.via === 'catalog' ? ` · ${Math.round(linked.confidence * 100)}%` : ''}</p>
             <div className="pl-actions-row">
               <button className="btn-line" onClick={() => setPicking(!picking)}>Change link…</button>
               <button className="link" onClick={() => onLink(null)}>Unlink</button>
@@ -320,35 +315,30 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
                 <button className="btn-primary" onClick={() => { const { confidence: _c, ...h } = nearest; onLink(h); }}>Link to this <kbd>L</kbd></button>
               </div>
             </>
-          ) : <p className="muted small">{l.manual ? 'You unlinked it.' : 'No show on your AniList list has a song like this.'}</p>
+          ) : <p className="muted small">{l.manual ? 'You unlinked it.' : 'Neither your AniList list nor a search of all of AnimeThemes found a song like this.'}</p>
         )}
       </div>
 
       {(picking || l?.state === 'unlinked') && (
-        <div className="pl-picker">
-          <b className="small">Or pick the song</b>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Show, song or artist" aria-label="Find the song to link" autoFocus={picking} />
-          <ul>
-            {results.map((e) => (
-              <li key={`${e.show.anilistId}:${e.theme.slug}`}>
-                <span>
-                  {displayTitle(e.show)} · {themeLabel(e.theme)}
-                  <span className="pl-sub">{e.theme.songTitle ?? 'Unknown title'} · {e.theme.artists.join(', ')}</span>
-                </span>
-                <button className="btn-line btn-sm" onClick={() => { onLink({ themeKey: e.key, anilistId: e.show.anilistId, slug: e.theme.slug }); setPicking(false); }}>Link</button>
-              </li>
-            ))}
-            {!results.length && <li className="muted">Nothing matches. Songs of shows whose openings and endings aren't looked up yet can't be picked.</li>}
-          </ul>
-          <span className="muted small">Searches every show on your AniList list, including ones you haven't finished.</span>
-        </div>
+        <ThemePicker key={it.id} allThemes={allThemes} focusShow={nearest?.anilistId ?? null} autoFocus={picking}
+          onPick={(h) => { onLink(h); setPicking(false); }} />
       )}
 
       <div className="pl-actions-row">
+        <RowPreview key={it.id} item={it} country={country} />
         <a className="btn-line" href={yt} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 36, padding: '0 12px', borderRadius: 8, textDecoration: 'none' }}>YouTube ↗</a>
       </div>
-      {!linked && <p className="muted small">Unlinked is fine. Songs from shows that aren't on your AniList list stay unlinked, and the duplicate check still finds them by name.</p>}
-      {linked && hitShow && (
+      {!linked && <p className="muted small">Unlinked is fine. Insert songs, film songs and songs that aren't from an anime have no OP/ED to link to, and the duplicate check still finds them by name.</p>}
+      {linked && hit && offListNote(hit, showsById) && (
+        <div className="small">
+          <b>What this link does</b>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+            <li>A review that finds {hit.offList!.title}'s {slugLabel(hit.slug)} sends it to <b>Already have</b>, even under another title.</li>
+            <li>The show isn't on your AniList list, so it doesn't count toward the anime picker or “suggest last show”.</li>
+          </ul>
+        </div>
+      )}
+      {linked && hitShow && !offListNote(hit!, showsById) && (
         <div className="small">
           <b>What this link does</b>
           <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
@@ -360,13 +350,4 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
       )}
     </>
   );
-}
-
-function themeEntries(shows: Show[], lookups: Map<number, ThemeLookup>): ThemeEntry[] {
-  const out: ThemeEntry[] = [];
-  for (const s of shows) {
-    if (s.status === 'PLANNING') continue;
-    for (const t of lookups.get(s.anilistId)?.themes ?? []) out.push({ show: s, theme: t, key: themeKey(t) });
-  }
-  return out;
 }

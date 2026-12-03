@@ -4,6 +4,7 @@ An app for seamlessly adding your favorite anisongs from this season to an exist
 - Spec: [`docs/SPEC.md`](docs/SPEC.md)
 - UX review and backlog: [`docs/UX-REVIEW.md`](docs/UX-REVIEW.md)
 - Integration spike page: [`spike/`](spike/README.md)
+- Third-party data and licences: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
 - Shortcuts setup guide: [`shortcuts/README.md`](shortcuts/README.md). How to build
   `Anisong Add Kept` and `Anisong Export Playlist`, the two shortcuts the app relies on.
 
@@ -30,8 +31,8 @@ npm test
 ```
 
 On the first visit the app walks you through setup: your AniList username
-(public lists need nothing else), your playlist, the two shortcuts and a few
-preferences. After that it opens on "Which anime would you like to add?", and
+(public lists need nothing else), your playlist, linking its songs to your
+shows, the two shortcuts and a few preferences. After that it opens on "Which anime would you like to add?", and
 everything from setup is under ⚙ Settings.
 
 Status: M1–M4 and M6 done; duplicate prevention in progress.

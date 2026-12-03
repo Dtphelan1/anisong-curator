@@ -5,8 +5,12 @@
 import type { Show, ThemeLookup } from '../types';
 import { db as defaultDb, loadShows, PLAYLIST_META, themeCache, type CuratorDB, type PlaylistUndo } from './db';
 import { parsePlaylist, type ParseResult } from './playlistImport';
+import { catalogLink, catalogLookup, type CatalogMapping } from './catalogSearch';
+import { lookUpStoreNames, type AppleLookupDeps } from './appleLookup';
+import { subscribeThrottle, throttleUntil } from './itunes';
+import { loadKanjiReadings } from './kanji';
 import {
-  appendAdds, computeStatus, linkItem, needsLink, planImport, removeAdds, setManualLink,
+  appendAdds, computeStatus, idsOf, isManual, linkItem, needsLink, planImport, removeAdds, setManualLink, storeNameRows,
   type AppAdd, type ImportEvent, type ImportPreview, type LinkHit, type LinkProgress, type LinkScope,
   type PlaylistItem, type PlaylistMeta, type PlaylistStatus,
 } from './playlistLibrary';
@@ -86,6 +90,25 @@ export interface PlaylistLibrary {
   canUndo(): Promise<boolean>;
   /** Link songs to themes (tiers: add log, reviewed matches, names). Progress via linkingState. */
   link(opts?: LinkOptions): Promise<void>;
+  /**
+   * Search all of AnimeThemes for songs still unlinked (not manual): title,
+   * then artist. Writes catalogue links (or better guesses). `only` limits it
+   * to some items, e.g. a re-sync's new songs.
+   */
+  catalogLink(opts?: { only?: ReadonlySet<string> | null; onProgress?: (done: number, total: number) => void; fetchImpl?: typeof fetch }): Promise<{ linked: number; searched: number }>;
+  /**
+   * The Apple Music lookup pass: find each unlinked song's names in the
+   * Japan store (looked-up songs aren't asked again), then link again with
+   * them: the watch list, then all of AnimeThemes.
+   */
+  appleLookup(opts?: {
+    only?: ReadonlySet<string> | null;
+    /** The store the playlist came from. */
+    country?: string;
+    onProgress?: (done: number, total: number, label: string) => void;
+    deps?: Omit<AppleLookupDeps, 'onProgress'>;
+    fetchImpl?: typeof fetch;
+  }): Promise<{ looked: number; renamed: number; linked: number }>;
   /** Link in memory (for a preview, before saving). */
   linkPreview(items: PlaylistItem[], onProgress?: (p: LinkProgress) => void): Promise<PlaylistItem[]>;
   setLink(itemId: string, hit: LinkHit | null): Promise<void>;
@@ -112,6 +135,7 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
 
   async function linkOnce({ scope = 'new', jikan = false }: LinkOptions): Promise<void> {
     const shows = (await loadShows(database)).shows;
+    await loadKanjiReadings();
     if (!shows.length) return;
     const todo = (await getItems()).filter((it) => needsLink(it, scope));
     if (!todo.length) return;
@@ -201,7 +225,77 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
       return running;
     },
 
+    async catalogLink({ only = null, onProgress, fetchImpl } = {}) {
+      await loadKanjiReadings();
+      const list = new Map((await loadShows(database)).shows.map((s) => [s.anilistId, s]));
+      const todo = (await getItems()).filter((it) => catalogTarget(it) && (!only || only.has(it.id)));
+      let linked = 0;
+      onProgress?.(0, todo.length);
+      for (const [i, it] of todo.entries()) {
+        let m: CatalogMapping;
+        try {
+          m = await catalogLookup({ position: it.position + 1, title: it.title, artist: it.artist, album: it.album, durationMs: it.durationMs }, list, { database, fetchImpl });
+          // Its Japan-store names (Apple Music lookup pass), when its own link nothing.
+          for (const alt of m.hits.length ? [] : storeNameRows(it)) {
+            const a = await catalogLookup(alt, list, { database, fetchImpl });
+            if (a.hits.length) { m = a; break; }
+            if (a.nearest && (!m.nearest || a.nearest.confidence > m.nearest.confidence)) m = { ...m, nearest: a.nearest };
+          }
+        } catch (e) {
+          // One failed search shouldn't stop the rest; the next run retries (failures aren't cached).
+          lastError = (e as Error).message;
+          onProgress?.(i + 1, todo.length);
+          continue;
+        }
+        const link = catalogLink(it.link, m);
+        if (link) {
+          await database.transaction('rw', database.playlistItems, async () => {
+            const cur = await database.playlistItems.get(it.id);
+            // Skip items changed meanwhile (a manual link, a re-import, the watch-list linker).
+            if (cur && JSON.stringify(cur.link) === JSON.stringify(it.link)) await database.playlistItems.put({ ...cur, link, anilistIds: idsOf(link) });
+          });
+          if (link.state === 'linked') linked++;
+        }
+        onProgress?.(i + 1, todo.length);
+      }
+      return { linked, searched: todo.length };
+    },
+
+    async appleLookup({ only = null, country = 'us', onProgress, deps, fetchImpl } = {}) {
+      const todo = (await getItems()).filter((it) => catalogTarget(it) && !it.storeNames && (!only || only.has(it.id)));
+      // While Apple pauses us (the shared iTunes throttle), say so rather than look stuck.
+      let at = { done: 0, total: todo.length + 1 };
+      const report = () => {
+        const left = throttleUntil() - Date.now();
+        onProgress?.(at.done, at.total, left > 0 ? `Apple Music is slowing requests · resuming in about ${Math.ceil(left / 1000)} s` : 'Looking songs up on Apple Music');
+      };
+      const unsubscribe = subscribeThrottle(report);
+      const tick = setInterval(() => { if (throttleUntil() > Date.now()) report(); }, 5000);
+      let names: Awaited<ReturnType<typeof lookUpStoreNames>>;
+      try {
+        names = await lookUpStoreNames(todo, country, { ...deps, onProgress: (done, total) => { at = { done, total }; report(); } });
+      } finally {
+        unsubscribe();
+        clearInterval(tick);
+      }
+      await database.transaction('rw', database.playlistItems, async () => {
+        for (const [id, storeNames] of names) {
+          const cur = await database.playlistItems.get(id);
+          if (cur) await database.playlistItems.put({ ...cur, storeNames });
+        }
+      });
+      const renamed = new Set([...names].filter(([, n]) => n.jp).map(([id]) => id));
+      if (!renamed.size) return { looked: names.size, renamed: 0, linked: 0 };
+      // Again with the new names: the watch list (cheap), then the catalogue for what's still unlinked.
+      onProgress?.(0, 1, 'Matching again with the Japanese names');
+      await lib.link({ scope: 'unlinked' });
+      await lib.catalogLink({ only: renamed, fetchImpl, onProgress: (d, t) => onProgress?.(d, t, 'Searching all of AnimeThemes with the Japanese names') });
+      const linked = (await getItems()).filter((it) => renamed.has(it.id) && it.link?.state === 'linked').length;
+      return { looked: names.size, renamed: renamed.size, linked };
+    },
+
     async linkPreview(items, onProgress) {
+      await loadKanjiReadings();
       const shows = (await loadShows(database)).shows;
       if (!shows.length) return items;
       const { index } = await themeIndexFor(shows, { database, onProgress });
@@ -249,6 +343,11 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
     },
   };
   return lib;
+}
+
+/** Songs the catalogue pass looks at: unlinked by the linker (not by you). */
+export function catalogTarget(it: PlaylistItem): boolean {
+  return it.link?.state === 'unlinked' && !isManual(it.link);
 }
 
 const RANK: Record<LinkScope, number> = { new: 0, unlinked: 1, all: 2 };

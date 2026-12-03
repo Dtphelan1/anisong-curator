@@ -102,10 +102,10 @@ From the "Playlist library" mockups: the playlist stops being a snapshot that
 each import overwrites and becomes songs that persist across imports, each
 linked to its show and OP/ED.
 - [x] **Import with a diff:** add a file or paste, see new / missing /
-  renamed / your adds confirmed / unchanged, watch the new songs link to
-  shows, then **Save sync**. **Undo last sync** puts back the previous
-  version. The same component serves setup ("Your playlist", no diff) and
-  Settings ("Re-sync").
+  renamed / your adds confirmed / unchanged, then **Save sync**. **Undo last
+  sync** puts back the previous version. The same component serves setup
+  ("Your playlist", no diff) and Settings ("Re-sync"). Linking the songs is
+  the next step (see "Link your playlist").
 - [x] **Order you can trust:** only an ordered import (a Mac export in
   playlist order) sets the order; an iPhone re-sync keeps it and appends new
   songs. Confirmed adds go to the end at once.
@@ -120,22 +120,56 @@ linked to its show and OP/ED.
   linking, or none yet, with a popover.
 - [x] **Duplicate check by theme:** a playlist song linked to the same OP/ED
   counts even under a translated title ("linked to this song").
-- [ ] **Wire-up** in the app shell: the header chip, the page's route,
+- [x] **Wire-up** in the app shell: the header chip, the page's route,
   Settings → Playlist, setup's playlist step, and "suggest last show" in the
   anime page's quick start.
 - [ ] *(Optional)* ▶ preview on a playlist row (one iTunes lookup, on demand).
 
+## Link your playlist ✅
+Linking used to happen silently inside the import. It's now its own point of
+control, because the misses are where the user's judgement matters.
+- [x] **A setup step** after "Your playlist" (five steps now); skipped
+  automatically when the playlist is.
+- [x] **The same step after a re-sync** (just the new songs) and from **Link
+  songs…** in Settings › Playlist (the whole playlist).
+- [x] **Passes with progress:** name matching and the catalogue search run
+  by themselves; "Look up English titles on Apple Music" and "Also check
+  MyAnimeList" wait for **Run**, with their cost on the button.
+- [x] **Needs your call:** nearest guesses and weak name links, one key each
+  (`1` link, `2` not it, `C` pick another song, `J`/`K`). Decisions stick.
+- [x] **"Leave the rest unlinked"** as the explicit way on, with the reminder
+  that unlinked is fine.
+- [x] **Cast a wider net: search all of AnimeThemes.** Songs are often found
+  independently of the show, so linking no longer stops at the watch list. A
+  second pass (on by default) looks each still-unlinked song up in the whole
+  catalogue, by title and then by artist, under the same matching rules.
+  Links to shows off the list say "not on your AniList list"; they help the
+  duplicate check but not the anime picker's coverage. The song picker can
+  search the whole catalogue too.
+- [x] **Kanji titles:** a small local table of kanji readings (Unihan,
+  Jōyō kanji, ~23 KB, loaded only when linking) reads titles like 旅人の唄
+  as "Tabibito no Uta" for the Japanese-script rule. No API or dictionary.
+- [x] **Hide weak "nearest" guesses:** a guess now needs evidence (the artist
+  agrees, a strong title with no contradicting artist, a near-exact title, or
+  the show named). On a real playlist: all 13 right guesses kept, all 28
+  noise guesses gone.
+
 ## Batch B: faster, safer decisions
-- [ ] **Undo toast** after each decision ("Kept *Hologram* (held back) ·
-  Undo"), plus `U` to undo the last few.
+- [x] **Undo toast** after each decision ("Kept *Hologram* (held back) ·
+  Undo"), fixed to the bottom edge so the card never moves, for 5 s; `U`
+  undoes the last 10 one at a time, back to the song, undecided included.
 - [x] **Side-by-side check for "check me" songs:** done in Triage v2 (without
   episodes, which weren't needed).
-- [ ] **"Watch the OP/ED" link to AnimeThemes,** to confirm it's the song you
-  remember.
-- [ ] **Progress bar** (decided / matched / total) in place of the text
-  "matching N more", with a retry action when iTunes throttles.
-- [ ] *(Optional, conflicts with "every song is reviewed")* **"Keep all
-  confident"** as an explicit, confirmed batch decision.
+- [x] **"Watch the OP/ED" link to AnimeThemes** under "Not it?", next to
+  YouTube: the theme's page when the anime's slug is known (lookups now
+  fetch it), else an AnimeThemes search for the title (older cached
+  lookups, Jikan themes).
+- [x] **Progress bar** (matched under decided, for the current pass) in place
+  of "matching N more". A 403/429 from Apple Music pauses every request
+  (Retry-After, else 30 s doubling to 2 min), shown in the header with
+  **Retry now**; songs wait in the queue instead of reading "Search failed".
+- [ ] *(Not done, on purpose: conflicts with "every song is reviewed")* **"Keep
+  all confident"** as an explicit, confirmed batch decision.
 
 ## Batch C: tidy the overall flow
 - [x] **Step bar:** the app header's crumbs (Anime · Songs · Review, with
@@ -149,7 +183,8 @@ linked to its show and OP/ED.
   Data). The review header's popover is gone.
 - [x] **One playlist status chip** in the header, with a popover (Open
   playlist, Re-sync); re-sync lives in Settings › Playlist.
-- [ ] **Key legend in a `?` overlay** instead of inline text.
+- [x] **Key legend in a `?` overlay** instead of inline text: `?` toggles it,
+  Esc closes it; a "Keyboard shortcuts ?" link replaces the legend.
 - [x] **Picker:** a type-to-filter box (`/`), AniList cover thumbnails, song
   counts per show once known, and season grouping when sorted by date. Done
   in the "Which anime would you like to add?" page, with quick starts (after
@@ -157,10 +192,15 @@ linked to its show and OP/ED.
   hand) and a divider at the last show added.
 
 ## Batch D: phone and accessibility
-- [ ] **Phone:** a fixed bottom bar with Keep / Skip / Later; optionally swipe
-  gestures.
-- [ ] **Screen readers:** announce status changes ("matched", "kept") in a
-  live region; return focus to the card after a decision.
+- [x] **Phone:** a bar fixed to the bottom with Keep / Skip / Later (Add
+  anyway / Skip in Already have), above the safe-area inset, with the page
+  padded so nothing hides behind it; the app header scrolls away during a
+  review instead of pinning a third of the screen. Swipe gestures skipped:
+  they'd compete with vertical scrolling, and the bar is in thumb reach.
+- [x] **Screen readers:** a polite live region announces decisions with the
+  next song, undo, and a search finishing for the current song; focus moves
+  to the new song's heading after a decision; queue status marks are
+  labelled.
 - [x] **Contrast:** checked in Triage v2 (muted grey ≥ 7:1 in dark mode).
 
 ## Notes

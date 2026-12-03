@@ -11,11 +11,11 @@ const snap = (rows: PlaylistSnapshot['rows'], p: Partial<PlaylistSnapshot> = {})
 const GURENGE = { position: 1, title: 'Gurenge', artist: 'LiSA', album: 'Gurenge - EP', durationMs: 238_000 };
 const IDOL = { position: 2, title: 'Idol', artist: 'YOASOBI', album: 'Idol - Single', durationMs: 213_000 };
 
-describe('schema v5', () => {
-  it('has the playlist library tables; older tables are untouched', async () => {
-    const db = new CuratorDB(`test-v5-${uid()}`);
-    expect(db.verno).toBe(5);
-    expect(db.tables.map((t) => t.name).sort()).toEqual(['added', 'decisions', 'matches', 'meta', 'playlistImports', 'playlistItems', 'playlistSnapshots', 'shows', 'themeLookups']);
+describe('schema v6', () => {
+  it('has the playlist library tables and the catalogue cache; older tables are untouched', async () => {
+    const db = new CuratorDB(`test-v6-${uid()}`);
+    expect(db.verno).toBe(6);
+    expect(db.tables.map((t) => t.name).sort()).toEqual(['added', 'catalogQueries', 'decisions', 'matches', 'meta', 'playlistImports', 'playlistItems', 'playlistSnapshots', 'shows', 'themeLookups']);
     db.close();
   });
 

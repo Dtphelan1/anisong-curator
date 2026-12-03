@@ -25,8 +25,8 @@ import { themeKey } from './matching';
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
-/** Bump to relink every cached (non-manual) link. */
-export const LINKER_VERSION = 1;
+/** Bump to relink every cached (non-manual) link. 2: check-me rules (alias artists, title-only, script mismatch). */
+export const LINKER_VERSION = 3;
 /** A link at or above this confidence counts for duplicate checks and coverage. */
 export const LINK_TRUSTED = 0.8;
 /** A playlist synced longer ago than this is "out of date" (4 weeks). */
@@ -37,9 +37,29 @@ export interface LinkHit {
   themeKey: string;
   anilistId: number | null;
   slug: string | null;
+  /**
+   * Set when the show isn't on the AniList list (or only as Planning): what
+   * labels need, since the list can't name it. Found by searching all of
+   * AnimeThemes. Counts for duplicate checks, not for coverage or "suggest
+   * last show".
+   */
+  offList?: OffListShow;
 }
 
-export type LinkVia = 'add-log' | 'exact' | 'fuzzy' | 'manual';
+export interface OffListShow {
+  /** The show's title on AnimeThemes (romaji). */
+  title: string;
+  format: string | null;
+  year: number | null;
+  /** On the AniList list as Planning, rather than not on it at all. */
+  planned?: boolean;
+  /** The song, for the label's detail line. */
+  song?: string | null;
+  artists?: string[];
+}
+
+/** 'catalog': found by searching all of AnimeThemes (the show may not be on the AniList list). */
+export type LinkVia = 'add-log' | 'exact' | 'fuzzy' | 'manual' | 'catalog';
 
 export type ItemLink =
   | { state: 'linked'; via: LinkVia; hits: LinkHit[]; confidence: number; at: number; v: number }
@@ -69,6 +89,20 @@ export interface PlaylistItem {
   link: ItemLink | null;
   /** Denormalized from link hits, for "songs of this show". */
   anilistIds: number[];
+  /**
+   * The song's names in the Japan store, from the Apple Music lookup pass:
+   * another language to link and dedupe by ("Where Our Blue Is" → 青のすみか).
+   * `jp` is null when the track wasn't found or its names are the same.
+   * Absent: never looked up.
+   */
+  storeNames?: StoreNames;
+}
+
+export interface StoreNames {
+  at: number;
+  /** The track found in the playlist's own store (ids are global). */
+  trackId: number | null;
+  jp: { title: string; artist: string } | null;
 }
 
 export interface ImportEvent {
@@ -345,6 +379,10 @@ export const isManual = (link: ItemLink | null) => !!link && (link.state === 'li
 export function needsLink(it: PlaylistItem, scope: LinkScope): boolean {
   if (isManual(it.link)) return false;
   if (!it.link) return true;
+  // The watch-list linker can't reproduce a catalogue link (its show may not
+  // be on the list), so only a full relink touches one; the catalogue pass,
+  // which runs after it, finds it again from its cache.
+  if (it.link.state === 'linked' && it.link.via === 'catalog') return scope === 'all';
   if (it.link.v < LINKER_VERSION) return true;
   if (it.link.state === 'linked' && it.link.via === 'add-log') return it.link.hits.some((h) => h.anilistId === null);
   if (scope === 'all') return true;
@@ -352,6 +390,32 @@ export function needsLink(it: PlaylistItem, scope: LinkScope): boolean {
 }
 
 const asRow = (it: PlaylistItem): PlaylistRow => ({ position: it.position + 1, title: it.title, artist: it.artist, album: it.album, durationMs: it.durationMs });
+
+/**
+ * The item under its Japan-store names, for when its own names link nothing:
+ * the native title with the playlist's artist first (romanized artists are
+ * what AnimeThemes mostly has), then with the native artist too.
+ */
+export function storeNameRows(it: PlaylistItem): PlaylistRow[] {
+  const jp = it.storeNames?.jp;
+  if (!jp) return [];
+  const base = asRow(it);
+  const rows = [{ ...base, title: jp.title }, { ...base, title: jp.title, artist: jp.artist }];
+  return rows.filter((r, i) => i === 0 || r.artist !== rows[0]!.artist);
+}
+
+/** mapRow on the item's own names, then on its Japan-store names when those link nothing. */
+function mapItem(it: PlaylistItem, index: ThemeIndex, exact: Map<string, string[]>): RowMapping {
+  const own = mapRow(asRow(it), index, exact);
+  if (own.hits.length) return own;
+  let nearest = own.nearest;
+  for (const row of storeNameRows(it)) {
+    const m = mapRow(row, index, exact);
+    if (m.hits.length) return { ...m, row: asRow(it) };
+    if (m.nearest && (!nearest || m.nearest.confidence > nearest.confidence)) nearest = m.nearest;
+  }
+  return { ...own, nearest };
+}
 
 /** Every show using a theme key (a song shared by several shows links to each). */
 function hitsOfKey(index: ThemeIndex, key: string): LinkHit[] {
@@ -379,7 +443,7 @@ export function linkItem(it: PlaylistItem, index: ThemeIndex, exact: Map<string,
     const link: ItemLink = { ...it.link, hits, v: LINKER_VERSION };
     return { ...it, link, anilistIds: idsOf(link) };
   }
-  const m: RowMapping = mapRow(asRow(it), index, exact);
+  const m: RowMapping = mapItem(it, index, exact);
   const toHit = (h: { show: Show; theme: Parameters<typeof themeKey>[0] & { slug: string } }): LinkHit =>
     ({ themeKey: themeKey(h.theme), anilistId: h.show.anilistId, slug: h.theme.slug });
   let link: ItemLink;
@@ -460,7 +524,13 @@ export function itemsAsRows(items: PlaylistItem[], { includeAppAdds = false } = 
   return [...items]
     .sort((a, b) => a.position - b.position)
     .filter((it) => includeAppAdds || it.origin === 'import')
-    .map((it, i) => ({ position: i + 1, title: it.title, artist: it.artist, album: it.album, durationMs: it.durationMs, themeKeys: trustedKeys(it) }));
+    .map((it, i) => {
+      const jp = it.storeNames?.jp;
+      return {
+        position: i + 1, title: it.title, artist: it.artist, album: it.album, durationMs: it.durationMs, themeKeys: trustedKeys(it),
+        ...(jp ? { altNames: [jp] } : {}),
+      };
+    });
 }
 
 export interface Coverage {
@@ -476,7 +546,8 @@ export function coverage(items: PlaylistItem[], themeCounts: Map<number, number>
   for (const it of items) {
     if (it.link?.state !== 'linked' || it.link.confidence < LINK_TRUSTED) continue;
     for (const h of it.link.hits) {
-      if (h.anilistId === null) continue;
+      // Coverage is about the shows you watched: off-list links don't count.
+      if (h.anilistId === null || h.offList) continue;
       const s = linked.get(h.anilistId) ?? new Set<string>();
       s.add(h.slug ?? h.themeKey);
       linked.set(h.anilistId, s);
@@ -528,6 +599,8 @@ export function suggestLastShow(items: PlaylistItem[], shows: Show[], ordered = 
   for (const it of sorted) {
     if (it.link?.state !== 'linked' || it.link.confidence < LINK_TRUSTED) continue;
     for (const h of it.link.hits) {
+      // A song from a show you didn't watch says nothing about where you left off.
+      if (h.offList) continue;
       const show = h.anilistId !== null ? byId.get(h.anilistId) : undefined;
       if (!show) continue;
       support.set(show.anilistId, (support.get(show.anilistId) ?? 0) + 1);

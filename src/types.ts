@@ -60,6 +60,8 @@ export interface Theme {
   /** Apple Music link curated on AnimeThemes, when present (rare as of 2026-11). */
   appleMusicUrl: string | null;
   source: 'animethemes' | 'jikan';
+  /** AnimeThemes' slug for the anime (for a link to the theme's page); absent on older cached lookups. */
+  animeSlug?: string;
 }
 
 export interface ThemeLookup {

@@ -28,6 +28,8 @@ export interface PlaylistRow {
    * the theme-level duplicate check. Absent on freshly parsed rows.
    */
   themeKeys?: string[];
+  /** The same song's names elsewhere (the Japan store), matched as well as its own. */
+  altNames?: { title: string; artist: string }[];
 }
 
 export type ColumnField = 'title' | 'artist' | 'album' | 'time';

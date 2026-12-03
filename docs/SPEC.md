@@ -76,10 +76,13 @@ or the bundle.
 
 ### 4.1 Setup and Settings
 - **First visit** opens a welcome page (what a session is, what setup needs),
-  then four steps: **AniList** (username; required), **Your playlist**,
-  **Shortcuts** and **Preferences** (each skippable). Each step is saved as
-  it's done or skipped, so a closed tab resumes where it was. Until AniList is
-  done and every step is settled, the session pages redirect to setup.
+  then five steps: **AniList** (username; required), **Your playlist**,
+  **Link your playlist**, **Shortcuts** and **Preferences** (each skippable).
+  Skipping **Your playlist** skips **Link your playlist** too (nothing to
+  link); importing a playlist later from the same setup brings it back. Each
+  step is saved as it's done or skipped, so a closed tab resumes where it
+  was. Until AniList is done and every step is settled, the session pages
+  redirect to setup.
 - **Public lists need only a username.** The login (client ID + implicit
   grant) appears in setup only when AniList answers that the list is private;
   otherwise it lives in Settings › AniList.
@@ -99,7 +102,9 @@ or the bundle.
 - **Upgrading:** settings carry a `defaultsVersion`. At version 3, a browser
   that already has a username and a loaded list is marked as set up (no
   setup) and shows a one-time note that the account and preferences moved to
-  Settings.
+  Settings. At version 4 (the **Link your playlist** step), a finished setup
+  is marked as having done it, so nobody is sent back to setup; a setup in
+  progress that skipped the playlist skips it too.
 
 ## 5. Architecture
 
@@ -211,8 +216,15 @@ is the most exact duplicate source (§9.4).
        A song with a hit is not in this queue, but if you reach it anyway
        (say, a fix picked a track you have), Keep reads **Hold back** and
        **Add anyway** `⇧1` appears.
+     - **Undo:** every decision (including Later: whole show and Skip the
+       rest) shows a toast fixed to the bottom edge, "Kept *Hologram* (held
+       back) · Undo", for 5 s; it never moves the card. `U` or the toast's
+       button undoes the last decisions one at a time (up to 10), restoring
+       undecided songs too and returning to the song (`session.ts`).
      - **Not it?** (`C`): **YouTube ↗** (a separate, reused window searching
-       title, artists, anime and slug), the in-playlist check ("Not in your
+       title, artists, anime and slug), **Watch the OP ↗** (the theme's page on
+       animethemes.moe when the anime's slug is known, else an AnimeThemes
+       search for the title), the in-playlist check ("Not in your
        playlist", "In your playlist: #212"), search or paste a link (`/`), and
        the other candidates. Open by default for check me, unlikely, no match
        and failed searches; one line for confident ones. A pasted
@@ -249,10 +261,25 @@ is the most exact duplicate source (§9.4).
      as skipped. **Skip the rest (N)** sits in the header.
    - **Keys:** `J` or `→` next, `K` or `←` previous (the visible order); `1`
      `2` `3` `⇧1` `⇧3` as above (by `e.code`, so any layout works); `space`
-     play/pause; `C` Not it?; `/` search. One handler; none fire while typing.
-     A compact legend sits at the foot of the song.
+     play/pause; `C` Not it?; `/` search; `U` undo. One handler; none fire
+     while typing. `?` opens the list of keys in an overlay (`?` or Esc
+     closes it); a "Keyboard shortcuts ?" link sits at the foot of the song.
+   - **Progress:** the review header's bar has two layers for the current
+     pass, matched (pale) under decided (solid), with "3 of 12 · 10 matched"
+     while searches run. When Apple Music throttles (403/429), the header says
+     "Apple Music is slowing requests · retrying in N s" with **Retry now**
+     (§9.3); the songs wait in the queue instead of reading "Search failed".
    - **Layout:** at ≥ 900 px the page fits the window and both panes scroll on
-     their own; narrower, the song stacks above the queue.
+     their own; narrower, the song stacks above the queue, the decisions
+     (Keep / Skip / Later; Add anyway / Skip) are a bar fixed to the bottom
+     edge above the safe-area inset, the page is padded so nothing hides
+     behind it, and the app header scrolls away instead of staying pinned.
+     No swipe gestures: they'd compete with scrolling.
+   - **Screen readers:** one polite live region announces each decision and
+     the next song ("Kept Hologram. Next: …"), undo, and a search finishing
+     for the current song ("Confident: Hologram by NICO Touches the Walls.").
+     After a decision, focus moves to the new song's heading. Status marks in
+     the queue are labelled.
 7. **Add to playlist: dedupe and export** (§9.4). The songs to add, grouped by
    show in watch order, with summary chips (kept + added anyway, skipped,
    already have and skipped, left for later, not decided), beside three
@@ -516,9 +543,12 @@ ISRC**.
   inconsistent. It does support **JSONP** (`callback=`). `catalog.ts` uses a
   transport that tries `fetch` and falls back to JSONP. A last resort is
   `vite dev` proxy config, which is local only.
-- **Throttling** is undocumented. Expect 403/429 above ~20/min. Use a global
-  token bucket (1 per 3 s), exponential backoff, and pause the queue when
-  throttled.
+- **Throttling** is undocumented. Expect 403/429 above ~20/min. The app
+  spaces requests 3 s apart (one limiter for all iTunes calls), and treats a
+  403 or 429 as a throttle, not a failure: every request waits out a pause
+  (Retry-After if sent, else 30 s, doubling to 2 min; a success resets it),
+  the review header shows it with **Retry now** (`itunes.ts`), and the
+  matcher puts the song back in its queue.
 - **Previews.** `previewUrl` is a ~30 s AAC that plays in a plain `<audio>`
   element. That is enough to judge a song, and it needs no login.
 - **`isStreamable`** may be false for some tracks. Down-rank them, because
@@ -690,12 +720,116 @@ the CommitLog?
   **added, not seen**. The order is labelled "in playlist order" or "in
   import order".
 
-  **Linking** (no iTunes requests): the add log (exact), reviewed catalog
-  matches (exact), then the §9.5 name matching against the themes of every
-  show on the list (≈ one AnimeThemes call per 50 shows, cached; Jikan only
-  if asked). A manual link or unlink is never overwritten. **Unlinked is not
-  a problem:** songs from shows that aren't on the AniList list stay
-  unlinked and searchable, and the duplicate check still finds them by name.
+  **Linking** (no iTunes requests) runs as passes, in order. A manual link or
+  unlink is never overwritten.
+  1. **The watch list:** the add log (exact), reviewed catalog matches
+     (exact), then the §9.5 name matching against the themes of every show on
+     the list (≈ one AnimeThemes call per 50 shows, cached; Jikan only if
+     asked).
+  2. **All of AnimeThemes** (on by default in setup and after a re-sync).
+     Playlists hold songs heard anywhere, not only from shows on the watch
+     list, so each song still unlinked is looked up in the whole catalogue:
+     a title search (`animethemePagination(search:)`, which tolerates
+     spelling differences), then, if nothing is accepted, the artist's songs
+     (`artistPagination(search:)`). That's 1–2 requests per song at
+     AnimeThemes' rate budget, and searches are cached for 30 days. The
+     search only proposes candidates: each result is judged by the same name
+     matching as pass 1, so the acceptance thresholds and check-me caps are
+     identical, and title-only junk ("Comedy" → some "Love Comedy" ending) is
+     rejected. A link to a show that isn't on the list (or is only on
+     Planning) is labelled so ("Sword Art Online · Opening 1 · not on your
+     AniList list"). It **counts for duplicate checks** (a song you own is a
+     song you own) but **not for coverage or the last-show suggestion**,
+     which are about what you watched. Pass 1 leaves these links alone
+     except on a full relink, after which pass 2 finds them again from its
+     cache. The theme picker can search all of AnimeThemes too.
+  3. **Apple Music lookup** (optional, waits for **Run**): a playlist from
+     a US library names some songs in English ("Where Our Blue Is"), which
+     no title comparison links to AnimeThemes' romaji or Japanese
+     ("Ao no Sumika", 青のすみか). Apple's catalog translates: each song still
+     unlinked is searched in the playlist's own store (the user's store
+     setting) and the result that is the same track is kept (same title and
+     version, artist ≥ 0.6, length within 3 s). Its id, the same in every
+     store, is then looked up in the Japan store (one request per 100
+     songs), whose names are the native ones. The names are saved on the
+     song (`storeNames`), so it's never looked up again, and passes 1 and 2
+     try them whenever the song's own names link nothing; the duplicate
+     check matches them too. Links found this way follow the same rules and
+     caps as any other. Cost: one search per song at the iTunes budget (20 a
+     minute, shared with matching), shown on the **Run** button ("~41 songs ·
+     about 3 min"). Measured on a real 392-song playlist: the 68 songs still unlinked after passes 1–2 took 4 minutes; 50 had different Japan-store names, and 18 of them linked (324 → 342 linked), all right or plausible on inspection.
+
+  **Unlinked is not a problem:** insert songs, film songs and songs that
+  aren't from an anime have no OP/ED to link to; they stay unlinked and
+  searchable, and the duplicate check still finds them by name.
+
+  **Check-me links.** Name matching needs the title and, normally, the artist
+  (or the show named in the title or album). Three rules catch songs that
+  fail only the artist test. Their links stay below the trusted level (at
+  most 0.78), so they go to "Link your playlist" for a one-key confirmation
+  and don't count for duplicate checks, coverage or the last-show suggestion
+  until confirmed:
+  - **Same artist, credited differently:** folding romanization (Toono/Tono,
+    Oohara/Ohara, Rentarou/Rentaro) and reading the name inside "(CV: …)",
+    the artists agree (≥ 0.9). Last resort when they still don't: a
+    two-word romanized name in the other order, since Japanese names are
+    written family-name-first or last ("Nagi Yanagi" ~ "yanaginagi", "Aoi
+    Eir" ~ "Eir Aoi").
+  - **Title only:** a near-exact title (≥ 0.95) that only one song on the list
+    has (one show's TV and Blu-ray variants count once), when the theme has
+    no artist on record (title ≥ 5 letters) or credits someone else, such as
+    a character or a producer (≥ 8 letters). Never for a one-word title under
+    10 letters ("Personal", "Inferno"), a short list of generic titles
+    ("Again", "Trigger"…), or a cover, karaoke or instrumental; those stay
+    guesses.
+  - **Different scripts:** the playlist has the title in Japanese, the theme
+    only in romaji. Anchored on the artist, a kana → romaji reading of the
+    title (plus a consonant skeleton for loanwords, "ムーンリアライズ" ~
+    "Moon Realize") is compared with that artist's themes; it links when the
+    best reaches 0.5 and leads the artist's other songs by 0.15, and is
+    otherwise offered as a guess. A song reused under two entries (a
+    season's OP listed again for the next part, with its own song id) isn't
+    its own rival: the lead is measured against differently titled songs,
+    and the link goes to each entry.
+  - **Kanji readings:** kanji are read with a local table of the on and kun
+    readings of the 2,136 Jōyō kanji, from the Unicode Han Database (Unihan,
+    kJapaneseOn / kJapaneseKun; Unicode License), built by
+    `scripts/kanji-readings.py` and loaded only when linking (~23 KB
+    gzipped). No dictionary picks "the" reading, since song titles favour
+    unusual ones (来れ as "kitare"): every reading is a candidate, with
+    compound voicing (旅 + 人 → tabi-bito) and okurigana stems (行く → i +
+    ku), and a beam search keeps the readings closest to the romaji title
+    being compared. On the same playlist this linked 5 more songs, all
+    correct (旅人の唄 → "Tabibito no Uta", 風と行く道 → "Kaze to Iku Michi"),
+    with no other link changed.
+
+  Measured on a real 392-song playlist against its owner's list: 287 linked
+  before, 307 after (20 check-me links, all correct on inspection), with no
+  existing link changed.
+
+  **A guess needs evidence.** An unlinked song shows its nearest theme as a
+  guess only when the artist agrees (≥ 0.6), or the title is strong (≥ 0.75)
+  and no artist contradicts it, or the title is near-exact (≥ 0.95), or the
+  show is named in the title or album. Script-rule guesses keep their own
+  floor. Shared letters alone ("way out" ~ "Cry out", "color" by one artist ~
+  "COLORS" by another) show nothing. On the same playlist this kept all 13
+  right guesses and dropped all 28 wrong ones.
+
+  **Linking is its own step, "Link your playlist",** not part of the import.
+  It follows **Your playlist** in setup, follows **Save sync** in Settings ›
+  Playlist (for that import's new songs), and opens from **Link songs…**
+  there (the whole playlist, retrying unlinked songs). It:
+  - **runs the linking passes,** in order, with their progress. Required
+    passes start by themselves (name matching against the watch list, then
+    all of AnimeThemes); optional
+    ones are listed with their cost and wait for **Run** (also check
+    MyAnimeList). A new pass is one more entry in that list.
+  - **lists the songs that need a call:** an unlinked song with a nearest
+    guess, or a name link below the trusted level (0.8). `1` links it (or
+    keeps the link), `2` says "not it", `C` picks another song, `J`/`K` move.
+    Each decision is a manual link or unlink, so it's never asked again.
+  - **ends on an explicit OK:** "Leave the rest unlinked · Continue". Moving
+    on while a pass runs is fine; linking carries on in the background.
 
   **Where it shows:** a playlist chip (synced, out of date after 4 weeks,
   linking, or none yet) with a popover; **Your playlist** (all songs in
