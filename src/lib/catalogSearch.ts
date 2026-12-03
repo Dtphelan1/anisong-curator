@@ -263,7 +263,10 @@ export async function catalogLookup(row: PlaylistRow, list: Map<number, Show>, d
 
 /**
  * The link a catalogue lookup gives an unlinked item, or null to leave it as
- * is. A catalogue guess replaces the watch-list guess only when it's better.
+ * is. A catalogue guess replaces the watch-list guess only when it's better,
+ * and never for a show off the list: measured on a real playlist, those were
+ * almost all same-title songs by other artists ("Paradise", "Sunny",
+ * "Sparkle"), noise in "needs your call".
  */
 export function catalogLink(prev: ItemLink | null, m: CatalogMapping, now = Date.now()): ItemLink | null {
   if (m.hits.length) {
@@ -272,7 +275,7 @@ export function catalogLink(prev: ItemLink | null, m: CatalogMapping, now = Date
     return { state: 'linked', via: 'catalog', hits, confidence, at: now, v: LINKER_VERSION };
   }
   const prevNearest = prev?.state === 'unlinked' ? prev.nearest : null;
-  if (m.nearest && (!prevNearest || m.nearest.confidence > prevNearest.confidence)) {
+  if (m.nearest && !m.nearest.offList && (!prevNearest || m.nearest.confidence > prevNearest.confidence)) {
     return { state: 'unlinked', nearest: m.nearest, at: now, v: LINKER_VERSION };
   }
   return null;

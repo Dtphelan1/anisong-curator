@@ -170,4 +170,7 @@ describe('catalogLink', () => {
     expect(catalogLink(prev, { hits: [], nearest: nearest(0.55) }, 1)).toMatchObject({ state: 'unlinked', nearest: { confidence: 0.55 } });
     expect(catalogLink(prev, { hits: [], nearest: null })).toBeNull();
   });
+  it('never stores a guess at a show off the list (same-title songs by other artists)', () => {
+    expect(catalogLink(null, { hits: [], nearest: { ...offHit, confidence: 0.77 } })).toBeNull();
+  });
 });
