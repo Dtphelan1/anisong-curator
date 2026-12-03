@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Show, Theme, ThemeLookup } from '../../types';
+import type { Show, ThemeLookup } from '../../types';
 import { displayTitle } from '../../lib/anilist';
 import { normalize } from '../../lib/matcher';
 import { themeKey } from '../../lib/matching';
 import { watchKey, type LinkHit, type PlaylistItem } from '../../lib/playlistLibrary';
-import { themeLabel } from '../../lib/themeLabel';
 import { hitLabel, slugLabel, usePlaylistLibrary, useThemeLookups } from '../../lib/usePlaylistLibrary';
 import { isTyping, mmss, ShowCover } from '../review/common';
 import { addsState } from './PlaylistChip';
+import { ThemePicker, themeEntries, type ThemeEntry } from './ThemePicker';
 import './playlist.css';
 
 export type PlaylistFilter = 'all' | 'show' | 'unlinked' | 'unseen';
@@ -25,9 +25,6 @@ interface Props {
 
 const fmtDate = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
 const fmtMonth = (s: Show) => (s.completedAt.year ? new Date(s.completedAt.year, (s.completedAt.month ?? 1) - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '');
-
-/** A theme to link to: show + theme, for the picker and ghost rows. */
-interface ThemeEntry { show: Show; theme: Theme; key: string }
 
 /**
  * "Your playlist": every song in playlist order with what it's linked to,
@@ -263,8 +260,7 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
   syncedAt: number | null; unseen: boolean; onLink: (hit: LinkHit | null) => void;
 }) {
   const [picking, setPicking] = useState(false);
-  const [q, setQ] = useState('');
-  useEffect(() => { setPicking(false); setQ(''); }, [it.id]);
+  useEffect(() => { setPicking(false); }, [it.id]);
   const l = it.link;
   const linked = l?.state === 'linked' ? l : null;
   const nearest = l?.state === 'unlinked' ? l.nearest : null;
@@ -275,13 +271,6 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
   const origin = it.origin === 'app'
     ? `#${it.position + 1} · added by the app ${fmtDate(it.addedAt)}${unseen ? ` · not in the ${fmtDate(syncedAt)} sync` : ''}`
     : `#${it.position + 1}${syncedAt ? ` · from the ${fmtDate(syncedAt)} sync` : ''}`;
-
-  const results = useMemo(() => {
-    const nq = normalize(q);
-    const pool = !nq && nearest?.anilistId != null ? allThemes.filter((e) => e.show.anilistId === nearest.anilistId) : allThemes;
-    if (!nq) return pool.slice(0, 8);
-    return pool.filter((e) => normalize(`${displayTitle(e.show)} ${e.theme.songTitle ?? ''} ${e.theme.artists.join(' ')}`).includes(nq)).slice(0, 30);
-  }, [q, allThemes, nearest]);
 
   return (
     <>
@@ -325,23 +314,8 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
       </div>
 
       {(picking || l?.state === 'unlinked') && (
-        <div className="pl-picker">
-          <b className="small">Or pick the song</b>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Show, song or artist" aria-label="Find the song to link" autoFocus={picking} />
-          <ul>
-            {results.map((e) => (
-              <li key={`${e.show.anilistId}:${e.theme.slug}`}>
-                <span>
-                  {displayTitle(e.show)} · {themeLabel(e.theme)}
-                  <span className="pl-sub">{e.theme.songTitle ?? 'Unknown title'} · {e.theme.artists.join(', ')}</span>
-                </span>
-                <button className="btn-line btn-sm" onClick={() => { onLink({ themeKey: e.key, anilistId: e.show.anilistId, slug: e.theme.slug }); setPicking(false); }}>Link</button>
-              </li>
-            ))}
-            {!results.length && <li className="muted">Nothing matches. Songs of shows whose openings and endings aren't looked up yet can't be picked.</li>}
-          </ul>
-          <span className="muted small">Searches every show on your AniList list, including ones you haven't finished.</span>
-        </div>
+        <ThemePicker key={it.id} allThemes={allThemes} focusShow={nearest?.anilistId ?? null} autoFocus={picking}
+          onPick={(h) => { onLink(h); setPicking(false); }} />
       )}
 
       <div className="pl-actions-row">
@@ -360,13 +334,4 @@ function Detail({ it, showsById, allThemes, lookups, syncedAt, unseen, onLink }:
       )}
     </>
   );
-}
-
-function themeEntries(shows: Show[], lookups: Map<number, ThemeLookup>): ThemeEntry[] {
-  const out: ThemeEntry[] = [];
-  for (const s of shows) {
-    if (s.status === 'PLANNING') continue;
-    for (const t of lookups.get(s.anilistId)?.themes ?? []) out.push({ show: s, theme: t, key: themeKey(t) });
-  }
-  return out;
 }

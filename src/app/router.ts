@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { SetupStep } from '../lib/settings';
+import { SETUP_STEPS, type SetupStep } from '../lib/settings';
 
 /**
  * A tiny hash router: `#/welcome`, `#/setup/<step>`, `#/anime`, `#/review`,
@@ -22,7 +22,7 @@ export interface Route {
   settings: SettingsSection | null;
 }
 
-const STEPS: SetupStep[] = ['anilist', 'playlist', 'shortcuts', 'prefs'];
+const STEPS: SetupStep[] = SETUP_STEPS;
 
 export function parseHash(hash: string): Route | null {
   const m = hash.replace(/^#/, '').match(/^\/?([^?]*)(?:\?(.*))?$/);

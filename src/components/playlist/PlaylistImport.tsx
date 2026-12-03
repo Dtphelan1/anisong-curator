@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Show } from '../../types';
 import { describeMapping, parsePlaylist, type ParseResult } from '../../lib/playlistImport';
-import type { ImportPreview, LinkProgress, PlaylistItem } from '../../lib/playlistLibrary';
+import type { ImportPreview } from '../../lib/playlistLibrary';
 import { hitLabel, usePlaylistLibrary } from '../../lib/usePlaylistLibrary';
 import './playlist.css';
 
@@ -10,7 +10,8 @@ interface Props {
   variant: 'setup' | 'settings';
   /** The AniList list: linking needs it, and it names the linked shows. */
   shows: Show[];
-  onDone?: () => void;
+  /** Saved. `addedIds`: the songs new in this import (the linking step focuses on them). */
+  onDone?: (info: { addedIds: string[] }) => void;
   onCancel?: () => void;
   /** Setup only: "Skip for now". */
   onSkip?: () => void;
@@ -23,6 +24,8 @@ const FORMAT_LABEL: Record<string, string> = { export: 'Music.app export', paste
 /**
  * Add the playlist, check what changed, save. Used by setup ("Your
  * playlist") and Settings ("Re-sync"). Nothing is written until Save.
+ * Linking the songs to shows is the next step ("Link your playlist"),
+ * not part of the import.
  */
 export function PlaylistImport({ variant, shows, onDone, onCancel, onSkip, playlistName = '' }: Props) {
   const { status, lib } = usePlaylistLibrary();
@@ -30,8 +33,6 @@ export function PlaylistImport({ variant, shows, onDone, onCancel, onSkip, playl
   const [fileName, setFileName] = useState<string | null>(null);
   const [parsed, setParsed] = useState<ParseResult | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [linked, setLinked] = useState<PlaylistItem[] | null>(null);
-  const [progress, setProgress] = useState<LinkProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ n: number } | null>(null);
   const [canUndo, setCanUndo] = useState(false);
@@ -42,23 +43,13 @@ export function PlaylistImport({ variant, shows, onDone, onCancel, onSkip, playl
 
   async function load(p: ParseResult) {
     const id = ++run.current;
-    setParsed(p); setPreview(null); setLinked(null); setSaved(null); setError(null);
+    setParsed(p); setPreview(null); setSaved(null); setError(null);
     if (!p.rows.length) return;
     try {
       const pv = await lib.preview(p);
-      if (id !== run.current) return;
-      setPreview(pv);
-      // Link the new songs in memory, so the preview says where they go. No Apple Music lookups.
-      if (shows.length && pv.added.length) {
-        setProgress({ phase: 'themes', done: 0, total: 1 });
-        const next = await lib.linkPreview(pv.next, (pr) => { if (id === run.current) setProgress(pr); });
-        if (id !== run.current) return;
-        setLinked(next);
-      }
+      if (id === run.current) setPreview(pv);
     } catch (e) {
       if (id === run.current) setError((e as Error).message);
-    } finally {
-      if (id === run.current) setProgress(null);
     }
   }
   const onText = (v: string) => { setText(v); setFileName(null); if (v.trim()) load(parsePlaylist(v)); else { setParsed(null); setPreview(null); } };
@@ -66,15 +57,15 @@ export function PlaylistImport({ variant, shows, onDone, onCancel, onSkip, playl
     if (!f) return;
     try { setText(''); setFileName(f.name); load(parsePlaylist(await f.arrayBuffer())); } catch (e) { setError((e as Error).message); }
   }
-  function reset() { run.current++; setText(''); setFileName(null); setParsed(null); setPreview(null); setLinked(null); setProgress(null); }
+  function reset() { run.current++; setText(''); setFileName(null); setParsed(null); setPreview(null); }
 
   async function save() {
     if (!preview) return;
-    const next = linked ?? preview.next;
-    await lib.commit({ ...preview, next }, playlistName);
-    setSaved({ n: next.length });
+    const addedIds = preview.added.map((i) => i.id);
+    await lib.commit(preview, playlistName);
+    setSaved({ n: preview.next.length });
     reset();
-    onDone?.();
+    onDone?.({ addedIds });
   }
   async function undo() {
     await lib.undoLastImport();
@@ -82,11 +73,7 @@ export function PlaylistImport({ variant, shows, onDone, onCancel, onSkip, playl
     setCanUndo(false);
   }
 
-  const items = linked ?? preview?.next ?? [];
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const added = (preview?.added ?? []).map((i) => byId.get(i.id) ?? i);
-  const linkedCount = items.filter((i) => i.link?.state === 'linked').length;
-  const linkedShows = new Set(items.flatMap((i) => i.anilistIds)).size;
+  const added = preview?.added ?? [];
   const first = variant === 'setup' || !status?.rowCount;
   const otherName = preview?.playlistName && playlistName && preview.playlistName.trim() !== playlistName.trim() ? preview.playlistName : null;
 
@@ -147,8 +134,7 @@ export function PlaylistImport({ variant, shows, onDone, onCancel, onSkip, playl
           {first ? (
             <p className="pl-first">
               <b>{preview.next.length} songs</b>
-              {linked ? <> · <b>{linkedCount}</b> linked to {linkedShows} shows · {preview.next.length - linkedCount} unlinked <span className="muted">(fine: songs from shows that aren't on your AniList list stay unlinked)</span></>
-                : !shows.length ? <span className="muted"> · they'll be linked to your shows once your AniList list is loaded</span> : null}
+              <span className="muted"> · {shows.length ? 'next, you’ll link them to your shows' : 'they’ll be linked to your shows once your AniList list is loaded'}</span>
             </p>
           ) : (
             <div className="pl-cards">
@@ -162,16 +148,6 @@ export function PlaylistImport({ variant, shows, onDone, onCancel, onSkip, playl
             </div>
           )}
 
-          {progress && (
-            <div className="pl-progress" role="status">
-              <div className="pl-progress-line">
-                <span>{progress.phase === 'themes' ? 'Looking up the openings and endings of your shows' : `Linking ${first ? 'the songs' : `the ${added.length} new songs`} to your shows`} · no Apple Music lookups</span>
-                <span className="muted">{progress.total > 1 ? `${progress.done} of ${progress.total}` : ''}</span>
-              </div>
-              <div className="pl-bar"><span style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }} /></div>
-            </div>
-          )}
-
           {!first && (
             <div className="pl-diff">
               <section>
@@ -181,7 +157,6 @@ export function PlaylistImport({ variant, shows, onDone, onCancel, onSkip, playl
                     <li key={it.id}>
                       <span className="muted">#{it.position + 1}</span>
                       <span className="pl-name"><b>{it.title}</b> <span className="muted">· {it.artist}</span></span>
-                      <span className="pl-link-cell">{it.link?.state === 'linked' ? hitLabel(it.link.hits[0]!, showsById) : it.link ? <span className="muted">not linked</span> : progress ? <span className="accent-text">linking…</span> : ''}</span>
                     </li>
                   ))}
                 </ul>

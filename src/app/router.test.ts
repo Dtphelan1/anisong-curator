@@ -6,6 +6,7 @@ describe('router', () => {
     ['#/anime', { page: { name: 'anime' }, settings: null }],
     ['#/review?settings=prefs', { page: { name: 'review' }, settings: 'prefs' }],
     ['#/setup/shortcuts', { page: { name: 'setup', step: 'shortcuts' }, settings: null }],
+    ['#/setup/link', { page: { name: 'setup', step: 'link' }, settings: null }],
     ['#/setup/nope', { page: { name: 'setup', step: 'anilist' }, settings: null }],
     ['#/welcome?settings=bogus', { page: { name: 'welcome' }, settings: 'anilist' }],
   ])('parses %s', (hash, route) => {

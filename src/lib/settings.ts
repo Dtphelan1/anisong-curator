@@ -28,12 +28,12 @@ export interface Settings {
   onboarding: Onboarding;
   /** One-time notices already dismissed, by id. */
   notices: Record<string, boolean>;
-  /** Bumped when a default changes for existing users (2: newest-first sort; 3: onboarding). */
+  /** Bumped when a default changes for existing users (2: newest-first sort; 3: onboarding; 4: the link step). */
   defaultsVersion?: number;
 }
 
-export type SetupStep = 'anilist' | 'playlist' | 'shortcuts' | 'prefs';
-export const SETUP_STEPS: SetupStep[] = ['anilist', 'playlist', 'shortcuts', 'prefs'];
+export type SetupStep = 'anilist' | 'playlist' | 'link' | 'shortcuts' | 'prefs';
+export const SETUP_STEPS: SetupStep[] = ['anilist', 'playlist', 'link', 'shortcuts', 'prefs'];
 export type StepState = 'done' | 'skipped';
 
 export interface Onboarding {
@@ -62,7 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   listStatuses: { dropped: true, paused: false },
   onboarding: { startedAt: null, steps: {}, completedAt: null, shortcuts: { addKept: false, exportPlaylist: false } },
   notices: {},
-  defaultsVersion: 3,
+  defaultsVersion: 4,
 };
 
 /** Setup is finished when AniList is done and every other step is done or skipped. */
@@ -98,10 +98,18 @@ export function migrate(raw: Partial<Settings> | null, hasCachedList = false): S
   // one-time note that the account and preferences moved to Settings.
   if (version < 3 && raw.userName?.trim() && hasCachedList) {
     const now = Date.now();
-    merged.onboarding = { ...merged.onboarding, startedAt: now, completedAt: now, steps: { anilist: 'done', playlist: 'done', shortcuts: 'done', prefs: 'done' } };
+    merged.onboarding = { ...merged.onboarding, startedAt: now, completedAt: now, steps: { anilist: 'done', playlist: 'done', link: 'done', shortcuts: 'done', prefs: 'done' } };
     merged.notices = { ...merged.notices, settingsMoved: false };
   }
-  merged.defaultsVersion = 3;
+  // 4: linking became its own setup step, after "Your playlist". Finished
+  // setups stay finished (their playlist was linked in the background); a
+  // setup in progress that skipped the playlist skips linking too.
+  if (version < 4) {
+    const o = merged.onboarding;
+    if (o.completedAt && !o.steps.link) merged.onboarding = { ...o, steps: { ...o.steps, link: 'done' } };
+    else if (o.steps.playlist === 'skipped' && !o.steps.link) merged.onboarding = { ...o, steps: { ...o.steps, link: 'skipped' } };
+  }
+  merged.defaultsVersion = 4;
   return merged;
 }
 
