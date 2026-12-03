@@ -5,7 +5,7 @@ import { AniListSection, PlaylistSection, PreferencesSection, ShortcutsSection }
 
 /**
  * First visit only. Welcome says what the app does and what setup needs;
- * then four steps, each saved as you go, so a closed tab resumes.
+ * then the setup steps (SETUP_STEPS), each saved as you go, so a closed tab resumes.
  */
 export function Welcome({ onStart, onSettings }: { onStart: () => void; onSettings: () => void }) {
   return (

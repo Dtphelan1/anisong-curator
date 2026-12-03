@@ -30,8 +30,8 @@ npm test
 ```
 
 On the first visit the app walks you through setup: your AniList username
-(public lists need nothing else), your playlist, the two shortcuts and a few
-preferences. After that it opens on "Which anime would you like to add?", and
+(public lists need nothing else), your playlist, linking its songs to your
+shows, the two shortcuts and a few preferences. After that it opens on "Which anime would you like to add?", and
 everything from setup is under ⚙ Settings.
 
 Status: M1–M4 and M6 done; duplicate prevention in progress.
