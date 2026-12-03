@@ -1,12 +1,15 @@
+import { useEffect, useState } from 'react';
 import { PHASE_LABEL, PHASES, type Phase } from '../../lib/session';
 
 interface HeaderProps {
   phase: Phase;
   showCount: number;
   songCount: number;
-  /** Songs still waiting for a match. */
-  pending: number;
-  progress: { done: number; total: number } | null;
+  /** This pass: decided, searched (matched or not), and total songs. */
+  progress: { done: number; matched: number; total: number } | null;
+  /** Apple Music's throttle pause (epoch ms; 0 = none), and "Retry now". */
+  throttleUntil: number;
+  onRetryNow: () => void;
   haveCount: number;
   haveUndecided: number;
   onNext: () => void;
@@ -21,23 +24,48 @@ export function ReviewHeader(p: HeaderProps) {
   const next = p.phase === 'review'
     ? p.haveCount > 0 ? `Next: Already have (${p.haveCount}) →` : 'Next: Add to playlist →'
     : p.phase === 'have' ? 'Next: Add to playlist →' : null;
-  const pct = p.progress && p.progress.total ? (p.progress.done / p.progress.total) * 100 : 0;
+  const pr = p.progress;
+  const pct = (n: number) => (pr && pr.total ? (n / pr.total) * 100 : 0);
+  const matching = pr ? pr.total - pr.matched : 0;
   return (
     <header className="rv-header">
       <button className="back-btn" onClick={p.onBack} title="Back to the songs" aria-label="Back to songs">←</button>
-      <span className="rv-sub">
-        {p.showCount} show{p.showCount === 1 ? '' : 's'} · {p.songCount} songs{p.pending > 0 && <> · matching {p.pending} more</>}
-      </span>
-      {p.progress ? (
-        <div className="rv-progress" aria-label={`${p.progress.done} of ${p.progress.total} decided`}>
-          <div className={`bar ${p.phase === 'have' ? 'bar-have' : ''}`}><span style={{ width: `${pct}%` }} /></div>
-          <span className="rv-count"><b>{p.progress.done}</b> of {p.progress.total}</span>
+      <span className="rv-sub">{p.showCount} show{p.showCount === 1 ? '' : 's'} · {p.songCount} songs</span>
+      {pr ? (
+        <div className="rv-progress" role="img"
+          aria-label={`${pr.done} of ${pr.total} decided${matching ? `, ${pr.matched} of ${pr.total} matched` : ''}`}
+          title={matching ? `Matching ${matching} more on Apple Music` : undefined}>
+          <div className={`bar ${p.phase === 'have' ? 'bar-have' : ''}`}>
+            <span className="bar-matched" style={{ width: `${pct(pr.matched)}%` }} />
+            <span className="bar-decided" style={{ width: `${pct(pr.done)}%` }} />
+          </div>
+          <span className="rv-count"><b>{pr.done}</b> of {pr.total}{matching > 0 && <span className="muted"> · {pr.matched} matched</span>}</span>
         </div>
       ) : <span className="spacer" />}
+      <ThrottleNotice until={p.throttleUntil} onRetry={p.onRetryNow} />
       <span className="saved" title="Decisions and your place are saved in this browser">● Saved</span>
       {p.phase === 'have' && p.haveUndecided > 0 && <button className="btn-line" onClick={p.onSkipRest}>Skip the rest ({p.haveUndecided})</button>}
       {next && <button className={p.passDone ? 'btn-accent' : 'btn-line'} onClick={p.onNext}>{next}</button>}
     </header>
+  );
+}
+
+/** "Apple Music is slowing requests · retrying in 23 s · Retry now", while a throttle pause lasts. */
+function ThrottleNotice({ until, onRetry }: { until: number; onRetry: () => void }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (until <= Date.now()) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [until]);
+  const left = Math.ceil((until - now) / 1000);
+  if (left <= 0) return null;
+  return (
+    <span className="throttle" role="status">
+      Apple Music is slowing requests · retrying in {left} s
+      <button className="btn-line btn-sm" onClick={onRetry}>Retry now</button>
+    </span>
   );
 }
 

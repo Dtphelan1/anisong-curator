@@ -216,8 +216,15 @@ is the most exact duplicate source (§9.4).
        A song with a hit is not in this queue, but if you reach it anyway
        (say, a fix picked a track you have), Keep reads **Hold back** and
        **Add anyway** `⇧1` appears.
+     - **Undo:** every decision (including Later: whole show and Skip the
+       rest) shows a toast fixed to the bottom edge, "Kept *Hologram* (held
+       back) · Undo", for 5 s; it never moves the card. `U` or the toast's
+       button undoes the last decisions one at a time (up to 10), restoring
+       undecided songs too and returning to the song (`session.ts`).
      - **Not it?** (`C`): **YouTube ↗** (a separate, reused window searching
-       title, artists, anime and slug), the in-playlist check ("Not in your
+       title, artists, anime and slug), **Watch the OP ↗** (the theme's page on
+       animethemes.moe when the anime's slug is known, else an AnimeThemes
+       search for the title), the in-playlist check ("Not in your
        playlist", "In your playlist: #212"), search or paste a link (`/`), and
        the other candidates. Open by default for check me, unlikely, no match
        and failed searches; one line for confident ones. A pasted
@@ -254,10 +261,25 @@ is the most exact duplicate source (§9.4).
      as skipped. **Skip the rest (N)** sits in the header.
    - **Keys:** `J` or `→` next, `K` or `←` previous (the visible order); `1`
      `2` `3` `⇧1` `⇧3` as above (by `e.code`, so any layout works); `space`
-     play/pause; `C` Not it?; `/` search. One handler; none fire while typing.
-     A compact legend sits at the foot of the song.
+     play/pause; `C` Not it?; `/` search; `U` undo. One handler; none fire
+     while typing. `?` opens the list of keys in an overlay (`?` or Esc
+     closes it); a "Keyboard shortcuts ?" link sits at the foot of the song.
+   - **Progress:** the review header's bar has two layers for the current
+     pass, matched (pale) under decided (solid), with "3 of 12 · 10 matched"
+     while searches run. When Apple Music throttles (403/429), the header says
+     "Apple Music is slowing requests · retrying in N s" with **Retry now**
+     (§9.3); the songs wait in the queue instead of reading "Search failed".
    - **Layout:** at ≥ 900 px the page fits the window and both panes scroll on
-     their own; narrower, the song stacks above the queue.
+     their own; narrower, the song stacks above the queue, the decisions
+     (Keep / Skip / Later; Add anyway / Skip) are a bar fixed to the bottom
+     edge above the safe-area inset, the page is padded so nothing hides
+     behind it, and the app header scrolls away instead of staying pinned.
+     No swipe gestures: they'd compete with scrolling.
+   - **Screen readers:** one polite live region announces each decision and
+     the next song ("Kept Hologram. Next: …"), undo, and a search finishing
+     for the current song ("Confident: Hologram by NICO Touches the Walls.").
+     After a decision, focus moves to the new song's heading. Status marks in
+     the queue are labelled.
 7. **Add to playlist: dedupe and export** (§9.4). The songs to add, grouped by
    show in watch order, with summary chips (kept + added anyway, skipped,
    already have and skipped, left for later, not decided), beside three
@@ -521,9 +543,12 @@ ISRC**.
   inconsistent. It does support **JSONP** (`callback=`). `catalog.ts` uses a
   transport that tries `fetch` and falls back to JSONP. A last resort is
   `vite dev` proxy config, which is local only.
-- **Throttling** is undocumented. Expect 403/429 above ~20/min. Use a global
-  token bucket (1 per 3 s), exponential backoff, and pause the queue when
-  throttled.
+- **Throttling** is undocumented. Expect 403/429 above ~20/min. The app
+  spaces requests 3 s apart (one limiter for all iTunes calls), and treats a
+  403 or 429 as a throttle, not a failure: every request waits out a pause
+  (Retry-After if sent, else 30 s, doubling to 2 min; a success resets it),
+  the review header shows it with **Retry now** (`itunes.ts`), and the
+  matcher puts the song back in its queue.
 - **Previews.** `previewUrl` is a ~30 s AAC that plays in a plain `<audio>`
   element. That is enough to judge a song, and it needs no login.
 - **`isStreamable`** may be false for some tracks. Down-rank them, because

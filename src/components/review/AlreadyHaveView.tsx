@@ -39,7 +39,7 @@ export function HaveQueue({ items, order, currentKey, onPick, onStep, decisions,
           return (
             <button key={key} ref={(el) => { if (el) rowEls.current.set(key, el); else rowEls.current.delete(key); }}
               className={`qrow qrow-have ${key === currentKey ? 'current' : ''}`} onClick={() => onPick(key)} aria-current={key === currentKey ? 'true' : undefined}>
-              <span className={`qmark ${mk.cls}`} title={mk.title}>{mk.glyph}</span>
+              <span className={`qmark ${mk.cls}`} title={mk.title} role="img" aria-label={mk.title}>{mk.glyph}</span>
               <span className="qtitle qtitle-2">
                 <span>{it.theme.songTitle ?? 'Unknown title'}</span>
                 <span className="qshow">{displayTitle(it.show)} · {it.theme.slug}</span>
@@ -79,7 +79,7 @@ export function HaveCard(p: CardProps) {
           Add anyway <kbd>1</kbd>
         </button>
         <button className="btn-big btn-primary" aria-pressed={skipped} onClick={p.onSkip}>Skip <kbd>2</kbd></button>
-        <span className="muted decide-note">
+        <span className="muted decide-note narrow-hide">
           {added ? <>Will be added. <button className="link" onClick={p.onUndo}>Undo</button></>
             : decision ? <>Skipped. <button className="link" onClick={p.onUndo}>Undo</button></>
             : 'Skip is the default: this one stays out of the export.'}
