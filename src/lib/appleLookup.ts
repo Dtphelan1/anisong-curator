@@ -14,7 +14,7 @@
  * matching), plus one lookup per 100 found tracks.
  */
 import { coreTitle, dice, normalize, splitArtists, trackFlags } from './matcher';
-import { lookup as itunesLookup, searchSongs, type ItunesTrack } from './itunes';
+import { lookup as itunesLookup, searchSongs, ThrottledError, waitForThrottle, type ItunesTrack } from './itunes';
 import type { PlaylistItem, StoreNames } from './playlistLibrary';
 
 /** How alike a search result must be to be this playlist song: title, artist, and length (ms). */
@@ -68,6 +68,23 @@ export interface AppleLookupDeps {
   lookup?: typeof itunesLookup;
   now?: () => number;
   onProgress?: (done: number, total: number) => void;
+  /** Wait out Apple's pause before retrying (the shared iTunes throttle). Injected for tests. */
+  waitForPause?: () => Promise<void>;
+}
+
+/** Tries per request when Apple pauses us ("slowing requests"): a pause is not "not found". */
+const THROTTLED_TRIES = 3;
+
+/** Run `request`, waiting out Apple's pause and retrying when it's throttled. Other errors propagate. */
+async function patiently<T>(request: () => Promise<T>, waitForPause: () => Promise<void>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request();
+    } catch (err) {
+      if (!(err instanceof ThrottledError) || attempt >= THROTTLED_TRIES) throw err;
+      await waitForPause();
+    }
+  }
 }
 
 /**
@@ -79,7 +96,7 @@ export interface AppleLookupDeps {
 export async function lookUpStoreNames(
   items: PlaylistItem[],
   country: string,
-  { search = searchSongs, lookup = itunesLookup, now = Date.now, onProgress }: AppleLookupDeps = {},
+  { search = searchSongs, lookup = itunesLookup, now = Date.now, onProgress, waitForPause = () => waitForThrottle() }: AppleLookupDeps = {},
 ): Promise<Map<string, StoreNames>> {
   const out = new Map<string, StoreNames>();
   const found: { it: PlaylistItem; trackId: number }[] = [];
@@ -87,17 +104,18 @@ export async function lookUpStoreNames(
   onProgress?.(0, total);
   for (const [i, it] of items.entries()) {
     try {
-      const t = pickTrack(it, await search(`${it.title} ${it.artist}`.trim(), country, 10));
+      const t = pickTrack(it, await patiently(() => search(`${it.title} ${it.artist}`.trim(), country, 10), waitForPause));
       if (t) found.push({ it, trackId: t.trackId });
       else out.set(it.id, { at: now(), trackId: null, jp: null });
     } catch {
-      // Network or throttling: leave it unrecorded so the next run retries it.
+      // A network error, or still throttled after waiting: leave it
+      // unrecorded (not "not found"), so the next run retries it.
     }
     onProgress?.(i + 1, total);
   }
   if (found.length) {
     try {
-      const jp = new Map((await lookup(found.map((f) => f.trackId), 'jp')).map((t) => [t.trackId, t]));
+      const jp = new Map((await patiently(() => lookup(found.map((f) => f.trackId), 'jp'), waitForPause)).map((t) => [t.trackId, t]));
       for (const { it, trackId } of found) out.set(it.id, { at: now(), trackId, jp: japanNames(it, jp.get(trackId)) });
     } catch {
       // Leave the found songs unrecorded: the next run repeats them.

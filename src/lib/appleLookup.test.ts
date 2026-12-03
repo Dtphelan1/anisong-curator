@@ -4,7 +4,7 @@ import type { Show, Theme } from '../types';
 import { japanNames, lookUpStoreNames, lookupMinutes, pickTrack } from './appleLookup';
 import { CuratorDB, saveShows } from './db';
 import { findDuplicate, indexRows } from './dedupe';
-import type { ItunesTrack } from './itunes';
+import { ThrottledError, type ItunesTrack } from './itunes';
 import { applePass } from './linkPasses';
 import { itemsAsRows, LINKER_VERSION, linkItem, storeNameRows, type PlaylistItem } from './playlistLibrary';
 import { playlistStore } from './playlistStore';
@@ -79,6 +79,23 @@ describe('lookUpStoreNames', () => {
     expect(out.get('b')).toEqual({ at: 5, trackId: 12, jp: null });
     expect(out.get('c')).toEqual({ at: 5, trackId: null, jp: null });
     expect(out.has('d')).toBe(false);
+  });
+  it('waits out Apple’s pause and retries; a throttled song is never recorded as "not found"', async () => {
+    let calls = 0;
+    let waits = 0;
+    const search = async (term: string) => {
+      calls++;
+      if (term.startsWith('Lantern') && calls === 1) throw new ThrottledError(Date.now() + 30_000);
+      if (term.startsWith('Always')) throw new ThrottledError(Date.now() + 30_000);
+      return term.startsWith('Lantern') ? [track(11, 'Lantern of Blue', 'Mira Hoshi')] : [];
+    };
+    const lookup = async () => [track(11, '青い灯', '星ミラ', 240_000, 'jp')];
+    const out = await lookUpStoreNames([item('a', 'Lantern of Blue', 'Mira Hoshi'), item('b', 'Always Throttled', 'X')], 'us', {
+      search, lookup, waitForPause: async () => { waits++; },
+    });
+    expect(out.get('a')?.jp).toEqual({ title: '青い灯', artist: '星ミラ' }); // retried after the pause
+    expect(out.has('b')).toBe(false); // gave up after 3 tries: left for the next run, not "not found"
+    expect(waits).toBe(3); // 1 for a, 2 for b
   });
   it('estimates a minute per 20 songs', () => {
     expect(lookupMinutes(1)).toBe(1);

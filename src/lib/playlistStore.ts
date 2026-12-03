@@ -7,6 +7,7 @@ import { db as defaultDb, loadShows, PLAYLIST_META, themeCache, type CuratorDB, 
 import { parsePlaylist, type ParseResult } from './playlistImport';
 import { catalogLink, catalogLookup, type CatalogMapping } from './catalogSearch';
 import { lookUpStoreNames, type AppleLookupDeps } from './appleLookup';
+import { subscribeThrottle, throttleUntil } from './itunes';
 import { loadKanjiReadings } from './kanji';
 import {
   appendAdds, computeStatus, idsOf, isManual, linkItem, needsLink, planImport, removeAdds, setManualLink, storeNameRows,
@@ -262,7 +263,21 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
 
     async appleLookup({ only = null, country = 'us', onProgress, deps, fetchImpl } = {}) {
       const todo = (await getItems()).filter((it) => catalogTarget(it) && !it.storeNames && (!only || only.has(it.id)));
-      const names = await lookUpStoreNames(todo, country, { ...deps, onProgress: (d, t) => onProgress?.(d, t, 'Looking songs up on Apple Music') });
+      // While Apple pauses us (the shared iTunes throttle), say so rather than look stuck.
+      let at = { done: 0, total: todo.length + 1 };
+      const report = () => {
+        const left = throttleUntil() - Date.now();
+        onProgress?.(at.done, at.total, left > 0 ? `Apple Music is slowing requests · resuming in about ${Math.ceil(left / 1000)} s` : 'Looking songs up on Apple Music');
+      };
+      const unsubscribe = subscribeThrottle(report);
+      const tick = setInterval(() => { if (throttleUntil() > Date.now()) report(); }, 5000);
+      let names: Awaited<ReturnType<typeof lookUpStoreNames>>;
+      try {
+        names = await lookUpStoreNames(todo, country, { ...deps, onProgress: (done, total) => { at = { done, total }; report(); } });
+      } finally {
+        unsubscribe();
+        clearInterval(tick);
+      }
       await database.transaction('rw', database.playlistItems, async () => {
         for (const [id, storeNames] of names) {
           const cur = await database.playlistItems.get(id);
