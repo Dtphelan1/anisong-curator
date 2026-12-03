@@ -25,8 +25,8 @@ import { themeKey } from './matching';
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
-/** Bump to relink every cached (non-manual) link. */
-export const LINKER_VERSION = 1;
+/** Bump to relink every cached (non-manual) link. 2: check-me rules (alias artists, title-only, script mismatch). */
+export const LINKER_VERSION = 2;
 /** A link at or above this confidence counts for duplicate checks and coverage. */
 export const LINK_TRUSTED = 0.8;
 /** A playlist synced longer ago than this is "out of date" (4 weeks). */

@@ -702,6 +702,34 @@ the CommitLog?
   a problem:** songs from shows that aren't on the AniList list stay
   unlinked and searchable, and the duplicate check still finds them by name.
 
+  **Check-me links.** Name matching needs the title and, normally, the artist
+  (or the show named in the title or album). Three rules catch songs that
+  fail only the artist test. Their links stay below the trusted level (at
+  most 0.78), so they go to "Link your playlist" for a one-key confirmation
+  and don't count for duplicate checks, coverage or the last-show suggestion
+  until confirmed:
+  - **Same artist, credited differently:** folding romanization (Toono/Tono,
+    Oohara/Ohara, Rentarou/Rentaro) and reading the name inside "(CV: …)",
+    the artists agree (≥ 0.9).
+  - **Title only:** a near-exact title (≥ 0.95) that only one song on the list
+    has (one show's TV and Blu-ray variants count once), when the theme has
+    no artist on record (title ≥ 5 letters) or credits someone else, such as
+    a character or a producer (≥ 8 letters). Never for a one-word title under
+    10 letters ("Personal", "Inferno"), a short list of generic titles
+    ("Again", "Trigger"…), or a cover, karaoke or instrumental; those stay
+    guesses.
+  - **Different scripts:** the playlist has the title in Japanese, the theme
+    only in romaji. Anchored on the artist, a kana → romaji reading of the
+    title (plus a consonant skeleton for loanwords, "ムーンリアライズ" ~
+    "Moon Realize") is compared with that artist's themes; it links when the
+    best reaches 0.5 and leads the artist's other songs by 0.15, and is
+    otherwise offered as a guess. Kanji aren't read, so kanji-heavy titles
+    mostly stay unlinked.
+
+  Measured on a real 392-song playlist against its owner's list: 287 linked
+  before, 307 after (20 check-me links, all correct on inspection), with no
+  existing link changed.
+
   **Linking is its own step, "Link your playlist",** not part of the import.
   It follows **Your playlist** in setup, follows **Save sync** in Settings ›
   Playlist (for that import's new songs), and opens from **Link songs…**
