@@ -10,19 +10,26 @@ import {
 } from '../../lib/queueView';
 import { stopSample } from '../../lib/sampler';
 import {
-  EMPTY_SESSION, nextPhase, parseSession, partition, sessionScope, wholeShowLaterKeys,
-  type Phase, type RecordedBatch, type SessionState,
+  decisionVerb, EMPTY_SESSION, nextPhase, parseSession, partition, pushUndo, sessionScope, wholeShowLaterKeys,
+  type Phase, type RecordedBatch, type SessionState, type UndoEntry,
 } from '../../lib/session';
+import { themeLabel } from '../../lib/themeLabel';
 import { chosenTrack } from '../../lib/tailInference';
 import { useAdded } from '../../lib/useAdded';
-import { useDecisions, useMatching, type ReviewItem } from '../../lib/useMatching';
+import { useDecisions, useItunesThrottle, useMatching, type ReviewItem } from '../../lib/useMatching';
 import { useStoreNames } from '../../lib/useStoreNames';
 import { AddToPlaylistView } from './AddToPlaylistView';
 import { HaveCard, HaveQueue } from './AlreadyHaveView';
-import { isTyping, matchState } from './common';
+import { isTyping, matchState, STATE_TEXT } from './common';
 import { QueuePanel } from './QueuePanel';
 import { PhaseBar, ReviewHeader } from './ReviewHeader';
 import { SongCard, type CardShared } from './SongCard';
+import { UndoToast, type ToastState } from './UndoToast';
+import { KeyHelp } from './KeyHelp';
+
+/** How long the undo toast stays up. */
+const TOAST_MS = 5000;
+const songName = (it: ReviewItem) => it.theme.songTitle ?? it.theme.songTitleNative ?? themeLabel(it.theme);
 
 interface Props {
   items: ReviewItem[];
@@ -81,7 +88,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   /** Songs the playlist check found before they were matched: searched last (see useMatching). */
   const laterRef = useRef(new Set<string>());
   const { matches, status, errors, choose, rematch } = useMatching(items, country, prefs, index, laterRef);
-  const { decisions, loaded, decide, decideMany, setAddAnyway } = useDecisions(keys);
+  const { decisions, loaded, decide, decideMany, setAddAnyway, restore } = useDecisions(keys);
   const { added, record, undoBatch } = useAdded();
   const playlist = useMemo(() => (snapshot ? indexRows(snapshot.rows, { artistsKnown: snapshot.artistsKnown !== false }) : null), [snapshot]);
   const addedIndex = useMemo(() => (added.length ? indexRows(addedAsRows(added)) : null), [added]);
@@ -157,12 +164,33 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     if (window.matchMedia('(max-width: 899px)').matches) mainRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [pass, setCurrent]);
   const step = useCallback((dir: 1 | -1) => goTo(stepKey(order, activeKey, dir)), [goTo, order, activeKey]);
-  /** After a decision: the next undecided song in the visible order; if the view has none left, anywhere in this pass. */
-  const nextUndecided = useCallback((justDecided: Set<string>) => {
+  /** After a decision: the next undecided song in the visible order; if the view has none left, anywhere in this pass. Returns where it went. */
+  const nextUndecided = useCallback((justDecided: Set<string>): string | null => {
     const undecided = (k: string) => !decisions.has(k) && !justDecided.has(k);
     const k = nextUndecidedKey(order, activeKey, undecided) ?? (phase === 'review' ? passes.review : passes.have).find((x) => x !== activeKey && undecided(x)) ?? null;
-    if (k) goTo(k); else step(1);
-  }, [decisions, order, activeKey, phase, passes, goTo, step]);
+    const to = k ?? stepKey(order, activeKey, 1);
+    goTo(to);
+    return to;
+  }, [decisions, order, activeKey, phase, passes, goTo]);
+
+  // ---- Screen readers: one polite live region, and focus back on the song after a decision ----
+  const [announce, setAnnounce] = useState('');
+  /** Same text twice still announces (a trailing no-break space makes it a change). */
+  const say = useCallback((text: string) => setAnnounce((prev) => (prev === text ? `${text} ` : text)), []);
+  const describe = useCallback((key: string | null) => {
+    const it = key ? byKey.get(key) : undefined;
+    return it ? `${songName(it)}, ${themeLabel(it.theme)} of ${displayTitle(it.show)}` : null;
+  }, [byKey]);
+  const focusSong = useCallback(() => {
+    // After the new song has rendered: its heading, so a screen reader starts there.
+    setTimeout(() => mainRef.current?.querySelector<HTMLElement>('.song-label')?.focus({ preventScroll: true }), 0);
+  }, []);
+  /** "Kept Hologram. Next: Kaikai Kitan, Opening 1 of Jujutsu Kaisen." */
+  const announceDecision = useCallback((what: string, from: string, to: string | null) => {
+    const next = to && to !== from ? describe(to) : null;
+    say(next ? `${what}. Next: ${next}` : `${what}.`);
+    focusSong();
+  }, [describe, say, focusSong]);
   const goPhase = useCallback((ph: Phase) => {
     setSession((s) => {
       const cur = { ...s.current };
@@ -184,6 +212,16 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const hit = item ? hits.get(item.key) : undefined;
   const state = item ? matchState(match, status.get(item.key)) : 'pending';
 
+  // A search finishing for the song you're on: "Confident: Hologram by NICO Touches the Walls."
+  const lastMatch = useRef<{ key: string | null; state: MatchState }>({ key: null, state: 'pending' });
+  useEffect(() => {
+    const prev = lastMatch.current;
+    lastMatch.current = { key: activeKey, state };
+    if (!activeKey || prev.key !== activeKey || prev.state === state || state === 'pending') return;
+    const t = chosen?.track;
+    say(t && state !== 'no-match' && state !== 'error' ? `${STATE_TEXT[state]}: ${t.trackName} by ${t.artistName}.` : `${STATE_TEXT[state]}.`);
+  }, [activeKey, state, chosen, say]);
+
   const [notIt, setNotIt] = useState<{ key: string; open: boolean } | null>(null);
   const notItOpen = notIt && notIt.key === activeKey ? notIt.open : phase === 'review' && OPEN_BY_DEFAULT.includes(state);
   const toggleNotIt = useCallback(() => { if (activeKey) setNotIt({ key: activeKey, open: !notItOpen }); }, [activeKey, notItOpen]);
@@ -191,19 +229,52 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => { stopSample(); }, [activeKey, phase]);
 
+  // ---- Undo: the last few decisions, one at a time (U or the toast) ----
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const undoSeq = useRef(0);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(t);
+  }, [toast]);
+  /** Record what `keys` were before a decision, so it can be undone. */
+  const remember = useCallback((ks: string[], verb: string, title: string, focus: string) => {
+    const entry: UndoEntry = { id: ++undoSeq.current, pass, focus, prev: ks.map((k) => [k, decisions.get(k)]), verb, title };
+    setUndoStack((s) => pushUndo(s, entry));
+    setToast({ entry });
+  }, [pass, decisions]);
+  const undoLast = useCallback(async () => {
+    const entry = undoStack[undoStack.length - 1];
+    if (!entry) return;
+    setUndoStack((s) => s.slice(0, -1));
+    await restore(entry.prev);
+    // Back to the song, in its pass.
+    setSession((s) => ({ ...s, phase: entry.pass, current: { ...s.current, [entry.pass]: entry.focus } }));
+    setToast({ entry, undone: true });
+    say(`Undone: ${entry.verb}${entry.title ? ` ${entry.title}` : ''}. Back on ${describe(entry.focus) ?? 'the song'}.`);
+    focusSong();
+  }, [undoStack, restore, say, describe, focusSong]);
+
   // ---- Decisions ----
   const doDecide = useCallback(async (d: DecisionValue, addAnyway = false) => {
     if (!item) return;
     if (d === 'keep' && !match?.chosenId) return; // nothing to keep yet
+    const verb = decisionVerb({ decision: d, addAnyway }, { pass, held: !!hit });
+    remember([item.key], verb, songName(item), item.key);
     await decide(item.key, d, d === 'keep' ? match?.chosenId ?? null : null, addAnyway);
-    nextUndecided(new Set([item.key]));
-  }, [item, match, decide, nextUndecided]);
+    announceDecision(`${verb} ${songName(item)}`, item.key, nextUndecided(new Set([item.key])));
+  }, [item, match, decide, nextUndecided, remember, pass, hit, announceDecision]);
   /** Shift+1 in the review: keep a song you already have and add it anyway; on one already kept, toggle the override. */
   const addAnywayReview = useCallback(async () => {
     if (!item || !hit || (hit.sameTrack && hit.source === 'added')) return;
-    if (decision?.decision === 'keep') await setAddAnyway([item.key], !decision.addAnyway);
-    else await doDecide('keep', true);
-  }, [item, hit, decision, setAddAnyway, doDecide]);
+    if (decision?.decision === 'keep') {
+      const verb = decision.addAnyway ? 'Kept (held back)' : 'Added anyway';
+      remember([item.key], verb, songName(item), item.key);
+      await setAddAnyway([item.key], !decision.addAnyway);
+      say(`${verb} ${songName(item)}.`);
+    } else await doDecide('keep', true);
+  }, [item, hit, decision, setAddAnyway, doDecide, remember, say]);
   /** 1 in the already-have pass. */
   const addAnywayHave = useCallback(async () => {
     if (!item || (hit?.sameTrack && hit.source === 'added')) return;
@@ -212,17 +283,31 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const laterShow = useCallback(async () => {
     if (!item) return;
     const ks = wholeShowLaterKeys(passes.review, (k) => byKey.get(k)?.show.anilistId, item.key, decisions);
+    const verb = `Later: ${ks.length} song${ks.length === 1 ? '' : 's'} of`;
+    remember(ks, verb, displayTitle(item.show), item.key);
     await decideMany(ks, 'later');
-    nextUndecided(new Set(ks));
-  }, [item, passes.review, byKey, decisions, decideMany, nextUndecided]);
+    announceDecision(`${verb} ${displayTitle(item.show)}`, item.key, nextUndecided(new Set(ks)));
+  }, [item, passes.review, byKey, decisions, decideMany, nextUndecided, remember, announceDecision]);
   const haveUndecided = passes.have.filter((k) => !decisions.has(k));
-  const skipRest = useCallback(() => decideMany(haveUndecided, 'skip'), [decideMany, haveUndecided]);
+  const skipRest = useCallback(() => {
+    if (!haveUndecided.length) return;
+    remember(haveUndecided, `Skipped the rest (${haveUndecided.length})`, '', curHave ?? haveUndecided[0]!);
+    say(`Skipped the rest: ${haveUndecided.length} song${haveUndecided.length === 1 ? '' : 's'}.`);
+    return decideMany(haveUndecided, 'skip');
+  }, [decideMany, haveUndecided, remember, curHave, say]);
   const choosePick = useCallback((t: ItunesTrack) => { if (item) choose(item, t); }, [item, choose]);
 
   // ---- Keys: one handler for the whole review ----
+  const [keysOpen, setKeysOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || phase === 'add') return;
+      // The shortcuts overlay is modal: only ? and Esc while it's open.
+      if (keysOpen) {
+        if (e.key === 'Escape' || e.key === '?') { setKeysOpen(false); e.preventDefault(); }
+        return;
+      }
+      if (e.key === '?') { setKeysOpen(true); e.preventDefault(); return; }
       const k = e.key.toLowerCase();
       // Decisions are by position (e.code, so Shift+1 works on any layout).
       const digit = /^(?:Digit|Numpad)([123])$/.exec(e.code)?.[1];
@@ -238,6 +323,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
       } else if (k === 'j' || e.key === 'ArrowRight') step(1);
       else if (k === 'k' || e.key === 'ArrowLeft') step(-1);
       else if (k === 'c') toggleNotIt();
+      else if (k === 'u' && !e.shiftKey) void undoLast();
       else if (k === '/') searchBox.current?.focus();
       else if (k === ' ') {
         const el = audio.current;
@@ -247,12 +333,14 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, doDecide, addAnywayReview, addAnywayHave, laterShow, step, toggleNotIt]);
+  }, [phase, doDecide, addAnywayReview, addAnywayHave, laterShow, step, toggleNotIt, undoLast, keysOpen]);
 
   // ---- Header numbers ----
   const decided = (ks: string[]) => ks.filter((k) => decisions.has(k)).length;
+  /** Searched, whatever the result (a match, none, or a failed search). */
+  const matchedIn = (ks: string[]) => ks.filter((k) => status.get(k) === 'done' || status.get(k) === 'error').length;
   const reviewDone = decided(passes.review);
-  const pending = items.filter((i) => status.get(i.key) !== 'done' && status.get(i.key) !== 'error').length;
+  const throttle = useItunesThrottle();
   const reviewFinished = passes.review.length > 0 && reviewDone === passes.review.length;
   const haveFinished = phase === 'add' || !!session.done || (passes.have.length > 0 && haveUndecided.length === 0);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -273,8 +361,10 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   return (
     <div className="rv">
       <ReviewHeader
-        phase={phase} showCount={showCount} songCount={items.length} pending={pending}
-        progress={phase === 'review' ? { done: reviewDone, total: passes.review.length } : phase === 'have' ? { done: decided(passes.have), total: passes.have.length } : null}
+        phase={phase} showCount={showCount} songCount={items.length}
+        progress={phase === 'review' ? { done: reviewDone, matched: matchedIn(passes.review), total: passes.review.length }
+          : phase === 'have' ? { done: decided(passes.have), matched: matchedIn(passes.have), total: passes.have.length } : null}
+        throttleUntil={throttle.until} onRetryNow={throttle.retryNow}
         haveCount={passes.have.length} haveUndecided={haveUndecided.length}
         passDone={phase === 'review' ? reviewFinished : phase === 'have' && haveUndecided.length === 0}
         onNext={() => next && goPhase(next)} onSkipRest={skipRest} onBack={onBack}
@@ -310,21 +400,23 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
                 {next && <button className="btn-accent" onClick={() => goPhase(next)}>Next: {next === 'have' ? 'Already have' : 'Add to playlist'} →</button>}
               </div>
             )}
-            <KeyLegend phase={phase} />
+            <KeyLegend onOpen={() => setKeysOpen(true)} />
           </main>
         </div>
       )}
+      {keysOpen && <KeyHelp phase={phase} onClose={() => setKeysOpen(false)} />}
+      <p className="sr-only sr-live" role="status" aria-live="polite">{announce}</p>
+      <UndoToast toast={toast} canUndo={undoStack.length > 0 && undoStack[undoStack.length - 1]!.id === toast?.entry.id}
+        onUndo={() => void undoLast()} onClose={() => setToast(null)} />
     </div>
   );
 }
 
-function KeyLegend({ phase }: { phase: Phase }) {
+/** Where the inline legend was: one quiet button for the `?` overlay. */
+function KeyLegend({ onOpen }: { onOpen: () => void }) {
   return (
-    <p className="legend" aria-label="Keyboard shortcuts">
-      {phase === 'review'
-        ? <><kbd>1</kbd> keep <kbd>2</kbd> skip <kbd>3</kbd> later <kbd>⇧3</kbd> whole show</>
-        : <><kbd>1</kbd> add anyway <kbd>2</kbd> skip</>}
-      {' '}<kbd>J</kbd><kbd>K</kbd> next / previous <kbd>space</kbd> play <kbd>C</kbd> not it? <kbd>/</kbd> search
+    <p className="legend">
+      <button className="link legend-btn" onClick={onOpen} title="Keyboard shortcuts (?)">Keyboard shortcuts <kbd>?</kbd></button>
     </p>
   );
 }

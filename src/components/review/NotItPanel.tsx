@@ -3,6 +3,7 @@ import { displayTitle } from '../../lib/anilist';
 import type { DupHit } from '../../lib/dedupe';
 import { lookup, parseAppleMusicUrl, searchSongs, type ItunesTrack } from '../../lib/itunes';
 import { rankTracks, type Flag, type MatchPrefs } from '../../lib/matcher';
+import { animeThemesUrl } from '../../lib/themes';
 import type { Candidate } from '../../lib/matching';
 import { toggleSample, usePlayingSample } from '../../lib/sampler';
 import type { ReviewItem } from '../../lib/useMatching';
@@ -47,6 +48,7 @@ export function NotItPanel({ item, candidates, hit, hasTrack, canCheck, open, on
           <span className="caret" aria-hidden="true">{open ? '▾' : '▸'}</span> Not it? <kbd>C</kbd>
         </button>
         <YouTubeSearch item={item} />
+        <WatchOnAnimeThemes item={item} />
         {hasTrack && <PlaylistCheckChip hit={hit} canCheck={canCheck} />}
         <ManualSearch key={item.key} item={item} country={country} prefs={prefs} inputRef={inputRef} onUse={onUse} />
       </div>
@@ -84,10 +86,23 @@ export function YouTubeSearch({ item }: { item: ReviewItem }) {
   );
 }
 
+/** "Watch the OP/ED": the theme's own video on AnimeThemes, to confirm it's the song you remember. */
+export function WatchOnAnimeThemes({ item }: { item: ReviewItem }) {
+  const url = animeThemesUrl(item.theme, displayTitle(item.show));
+  const what = item.theme.kind === 'OP' ? 'opening' : item.theme.kind === 'ED' ? 'ending' : 'song';
+  const exact = item.theme.source === 'animethemes' && !!item.theme.animeSlug;
+  return (
+    <a className="btn-chip" href={url} target="_blank" rel="noopener noreferrer"
+      title={exact ? `Watch the ${what} on AnimeThemes` : `Search AnimeThemes for ${item.theme.songTitle ?? displayTitle(item.show)}`}>
+      Watch the {item.theme.kind === 'IN' ? 'song' : item.theme.kind} ↗
+    </a>
+  );
+}
+
 /** ▶/■ for a preview, through the shared sampler (one plays at a time, the card's player included). */
 function SampleButton({ url, label }: { url: string | null; label: string }) {
   const playing = usePlayingSample();
-  if (!url) return <span className="sample sample-none" title="No preview">–</span>;
+  if (!url) return <span className="sample sample-none" title="No preview" role="img" aria-label="No preview">–</span>;
   const on = playing === url;
   return (
     <button className={`sample ${on ? 'on' : ''}`} onClick={() => toggleSample(url)} aria-pressed={on} aria-label={`${on ? 'Stop' : 'Play'} preview of ${label}`}>

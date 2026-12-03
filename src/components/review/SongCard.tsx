@@ -20,7 +20,8 @@ export function SongHead({ item, pill }: { item: ReviewItem; pill: React.ReactNo
       <ShowCover show={item.show} size="lg" />
       <div className="song-head-text">
         <span className="song-show">{displayTitle(item.show)}</span>
-        <h2 className="song-label">{themeLabel(item.theme)}</h2>
+        {/* Focused after a decision (tabIndex -1: programmatic only), so a screen reader starts at the new song. */}
+        <h2 className="song-label" tabIndex={-1}>{themeLabel(item.theme)}</h2>
       </div>
       {pill}
     </div>
@@ -87,13 +88,13 @@ export function SongCard(p: Props) {
             Add anyway <kbd>⇧1</kbd>
           </button>
         )}
-        <span className="decide-sep" aria-hidden="true" />
+        <span className="decide-sep narrow-hide" aria-hidden="true" />
         <button className="btn-quiet" aria-pressed={decision?.decision === 'later'} onClick={() => p.onDecide('later')}>Later <kbd>3</kbd></button>
-        <button className="btn-quiet" onClick={p.onLaterShow} title={`Mark the ${p.showUndecided} undecided song${p.showUndecided === 1 ? '' : 's'} of ${displayTitle(item.show)} as later`}>
+        <button className="btn-quiet narrow-hide" onClick={p.onLaterShow} title={`Mark the ${p.showUndecided} undecided song${p.showUndecided === 1 ? '' : 's'} of ${displayTitle(item.show)} as later`}>
           Later: whole show <kbd>⇧3</kbd>
         </button>
         {decision && (
-          <span className="decided muted">
+          <span className="decided muted narrow-hide">
             {DECISION_TEXT[decision.decision]}{decision.addAnyway ? ' · add anyway' : keptPlain && hit ? ' · held back' : ''} · <button className="link" onClick={p.onUndo}>Undo</button>
           </span>
         )}
