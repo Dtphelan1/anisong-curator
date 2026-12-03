@@ -50,6 +50,28 @@ export const GENERIC_TITLES = new Set([
 /** Script-mismatch rule: reading similarity to link, its lead over the artist's next song, and the floor for a guess. */
 export const SCRIPT_MATCH = { min: 0.5, lead: 0.15, guess: 0.25 };
 
+/*
+ * The floor for a "nearest" guess on an unlinked row. A guess is shown only
+ * with real evidence: the artist agrees, or the title is strong and no
+ * artist contradicts it, or the title is exact. Shared letters alone ("way
+ * out" ~ "Cry out", "color" by yama ~ "COLORS" by FLOW) are noise. Chosen on
+ * a real 392-song playlist: this kept all 13 right guesses and dropped all 28
+ * wrong ones.
+ */
+export const GUESS = {
+  /** Artist agreement that makes any prefiltered title worth a guess. */
+  artist: 0.6,
+  /** Title similarity when the artist is unknown or neutral (≥ 0.5, the "no artist on record" score). */
+  neutralTitle: 0.75,
+  /** Title similarity that's enough even when the credited artist differs (a character, the group's other name). */
+  title: 0.95,
+};
+
+/** Is this rejected candidate worth showing as a guess? (Script-rule guesses have their own floor.) */
+export function worthGuessing(h: Pick<ThemeHit, 'titleSim' | 'artistSim' | 'mentionsShow'>): boolean {
+  return h.mentionsShow || h.artistSim >= GUESS.artist || (h.artistSim >= 0.5 && h.titleSim >= GUESS.neutralTitle) || h.titleSim >= GUESS.title;
+}
+
 /* ------------------------------------------------------------------ */
 /* Show titles                                                         */
 /* ------------------------------------------------------------------ */
@@ -259,7 +281,8 @@ export function mapRow(row: PlaylistRow, index: ThemeIndex, exact: Map<string, s
   if (checkMe) return { row, hits: checkMe, nearest: null };
   const script = scriptHits(row, index);
   if (script?.hits.length) return { row, hits: script.hits, nearest: null };
-  const nearest = [scored[0], script?.nearest].filter((h): h is ThemeHit => !!h).sort((a, b) => b.confidence - a.confidence)[0] ?? null;
+  const guess = scored.find(worthGuessing);
+  const nearest = [guess, script?.nearest].filter((h): h is ThemeHit => !!h).sort((a, b) => b.confidence - a.confidence)[0] ?? null;
   return { row, hits: [], nearest };
 }
 

@@ -42,16 +42,18 @@ describe('mapRow on US-store names (real iTunes data)', () => {
   });
 
   it('rejects same-title songs by other artists, and covers', () => {
-    for (const [t, a, al] of [
-      ['Personal', 'Jessie J', 'Sweet Talker'],
-      ['Golden Time', 'Fujifabric', 'Golden Time - Single'],
-      ['INFERNO', 'Bella Poarch & Sub Urban', 'INFERNO - Single'],
-      ['Golden Time Lover (from "Fullmetal Alchemist: Brotherhood")', 'AmaLee', 'Nostalgia V'],
-      ['Gurenge (Karaoke Version)', 'Urock Karaoke', 'Anime Hits Karaoke'],
+    for (const [t, a, al, guess] of [
+      // An exact title is still worth a guess ("closest: …") for the user to judge.
+      ['Personal', 'Jessie J', 'Sweet Talker', true],
+      ['INFERNO', 'Bella Poarch & Sub Urban', 'INFERNO - Single', true],
+      ['Golden Time Lover (from "Fullmetal Alchemist: Brotherhood")', 'AmaLee', 'Nostalgia V', true],
+      ['Gurenge (Karaoke Version)', 'Urock Karaoke', 'Anime Hits Karaoke', true],
+      // A different song that only shares words ("Golden Time" ~ "Golden Time Lover") isn't.
+      ['Golden Time', 'Fujifabric', 'Golden Time - Single', false],
     ] as const) {
       const m = mapRow(row(t, a, al), index);
       expect(m.hits, `${t} / ${a}`).toEqual([]);
-      expect(m.nearest).not.toBeNull(); // shown as "closest: …"
+      expect(!!m.nearest, `${t} / ${a}`).toBe(guess);
     }
   });
 

@@ -757,6 +757,14 @@ the CommitLog?
   before, 307 after (20 check-me links, all correct on inspection), with no
   existing link changed.
 
+  **A guess needs evidence.** An unlinked song shows its nearest theme as a
+  guess only when the artist agrees (≥ 0.6), or the title is strong (≥ 0.75)
+  and no artist contradicts it, or the title is near-exact (≥ 0.95), or the
+  show is named in the title or album. Script-rule guesses keep their own
+  floor. Shared letters alone ("way out" ~ "Cry out", "color" by one artist ~
+  "COLORS" by another) show nothing. On the same playlist this kept all 13
+  right guesses and dropped all 28 wrong ones.
+
   **Linking is its own step, "Link your playlist",** not part of the import.
   It follows **Your playlist** in setup, follows **Save sync** in Settings ›
   Playlist (for that import's new songs), and opens from **Link songs…**
