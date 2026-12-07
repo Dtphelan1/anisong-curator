@@ -78,6 +78,8 @@ or the bundle.
 - **First visit** opens a welcome page (what a session is, what setup needs),
   then five steps: **AniList** (username; required), **Your playlist**,
   **Link your playlist**, **Shortcuts** and **Preferences** (each skippable).
+  **Link your playlist** is a full-width page (the alignment view, below),
+  with the step dots in a row above it; the other steps are a centred column.
   Skipping **Your playlist** skips **Link your playlist** too (nothing to
   link); importing a playlist later from the same setup brings it back. Each
   step is saved as it's done or skipped, so a closed tab resumes where it
@@ -189,6 +191,19 @@ is the most exact duplicate source (§9.4).
    advances (straight to Add to playlist when nothing is already in the
    playlist). Phases 1–2 finishing is "review complete"; the session is done
    only when the songs are confirmed in the playlist (step 7).
+   - **Phase 0, Align playlist:** while playlist songs need a call (a guess or
+     a weak link, e.g. after a re-sync), the phase bar starts with **0 · Align
+     playlist · N**. It opens the alignment view inside the session (the same
+     view as **Link your playlist**), and **Next: Review →** moves on. It never
+     blocks the review, and it's gone once nothing needs a call. Phase 0 keeps
+     the duplicate check honest: links still waiting for a call don't count.
+   - **Shared triage components** (`src/components/triage/`): the split
+     layout, the queue pane (position and ←/→, filter chips with counts, group
+     heads, rows), the two-column comparison with reason chips, the decision
+     bar (fixed to the bottom on phones), the player, the header with its
+     progress bar and Apple Music's throttle notice, the phase tabs, the undo
+     toast and stack, the live region and the `?` overlay. The review and the
+     playlist alignment are both built from them, with plain props.
    - **Saved place.** Decisions are in IndexedDB as before; the phase, the
      current song of each pass, the queue view and the recorded batch are kept
      in `localStorage` (`session.ts`), and a reload mid-review reopens the
@@ -815,21 +830,44 @@ the CommitLog?
   "COLORS" by another) show nothing. On the same playlist this kept all 13
   right guesses and dropped all 28 wrong ones.
 
-  **Linking is its own step, "Link your playlist",** not part of the import.
-  It follows **Your playlist** in setup, follows **Save sync** in Settings ›
-  Playlist (for that import's new songs), and opens from **Link songs…**
-  there (the whole playlist, retrying unlinked songs). It:
-  - **runs the linking passes,** in order, with their progress. Required
-    passes start by themselves (name matching against the watch list, then
-    all of AnimeThemes); optional
-    ones are listed with their cost and wait for **Run** (also check
-    MyAnimeList). A new pass is one more entry in that list.
-  - **lists the songs that need a call:** an unlinked song with a nearest
-    guess, or a name link below the trusted level (0.8). `1` links it (or
-    keeps the link), `2` says "not it", `C` picks another song, `J`/`K` move.
-    Each decision is a manual link or unlink, so it's never asked again.
-  - **ends on an explicit OK:** "Leave the rest unlinked · Continue". Moving
-    on while a pass runs is fine; linking carries on in the background.
+  **Linking is its own step: the alignment view, "Link your playlist".** It
+  isn't part of the import. It's a full-width triage session in the review's
+  split view (the shared triage components), because a first import can
+  leave dozens of songs needing a call. It's setup's step after **Your
+  playlist** (`#/setup/link`), the page **Save sync** in Settings › Playlist
+  opens for that import's new songs (`#/align/new`), the page **Link songs…**
+  opens for the whole playlist, retrying unlinked songs (`#/align`), and
+  phase 0 of a review session while songs need a call. It:
+  - **runs the linking passes** in one strip above the split view, with
+    inline progress: "Matched by name ✓ · Searched AnimeThemes ✓ · Apple
+    Music lookup [Run · ~N songs · about M min] · MyAnimeList [Run]".
+    Required passes start by themselves (name matching against the watch
+    list, then all of AnimeThemes); optional ones wait for **Run**, with their
+    cost on the button. A new pass is one more entry in that list.
+  - **queues the songs that need a call** on the left: an unlinked song with a
+    nearest guess, or a name link below the trusted level (0.8); unlinked
+    songs without a guess are there too, under their own filter. Filters:
+    **Needs your call** (the default) · Guesses · Weak links · Off-list ·
+    Unlinked · Done. Grouped by show by default. Like the review's queue, the
+    order holds still once you start.
+  - **shows each song as a card:** **From your playlist** next to the OP/ED
+    it's linked or guessed to (show, "Opening 1", romaji and native titles,
+    artists, episodes, on or off the AniList list), and evidence chips
+    recomputed from the names: title matches or similar, found via Apple
+    Music (the Japan-store name), read from Japanese, the artist spelled
+    differently / credited via the voice actor / in the other name order /
+    someone else, no artist on record, not on your AniList list. A player
+    previews your playlist's song (one Apple Music lookup, on ▶ or with
+    Autoplay), next to **Watch the OP/ED** (AnimeThemes) and YouTube.
+  - **decides with one key each:** `1` **Link**, `2` **Not it** (**Leave
+    unlinked** for a song without a guess), `3` **Later**, `C` **Pick another
+    song** (the theme picker, which can also search all of AnimeThemes; open
+    by itself when there's no guess). Each decision is a manual link or
+    unlink, so it's never asked again; the undo toast and `U` put the old
+    link back exactly.
+  - **ends on an explicit OK:** "Leave the rest unlinked · Continue" (setup)
+    or "· Done" (Settings). Moving on while a pass runs is fine; linking
+    carries on in the background.
 
   **Where it shows:** a playlist chip (synced, out of date after 4 weeks,
   linking, or none yet) with a popover; **Your playlist** (all songs in

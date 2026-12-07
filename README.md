@@ -32,8 +32,11 @@ npm test
 
 On the first visit the app walks you through setup: your AniList username
 (public lists need nothing else), your playlist, linking its songs to your
-shows, the two shortcuts and a few preferences. After that it opens on "Which anime would you like to add?", and
-everything from setup is under ⚙ Settings.
+shows (a full-width triage view like the review, where you confirm the
+guesses one key at a time), the two shortcuts and a few preferences. After
+that it opens on "Which anime would you like to add?", and everything from
+setup is under ⚙ Settings. When a re-sync leaves songs that need a call, a
+review session starts with "0 · Align playlist".
 
 Status: M1–M4 and M6 done; duplicate prevention in progress.
 - **M1:** AniList list, ordering, and the anime picker: multi-select with checkboxes,
