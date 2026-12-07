@@ -34,6 +34,9 @@ export interface PassContext {
 export interface LinkPass {
   id: string;
   label: string;
+  /** The compact strip's words: before / while running, and once done ("Matched by name ✓"). */
+  short: string;
+  doneLabel: string;
   /** One line under the label: what it uses, what it costs. */
   detail: string;
   /** Optional passes wait for "Run"; required ones run when the step opens. */
@@ -58,6 +61,8 @@ async function withLinkProgress(onProgress: PassContext['onProgress'], work: () 
 export const themesPass: LinkPass = {
   id: 'themes',
   label: 'Match songs to your shows by name',
+  short: 'Matching by name',
+  doneLabel: 'Matched by name',
   detail: 'Openings and endings from AnimeThemes · no Apple Music lookups',
   optional: false,
   run: ({ lib, scope, onProgress }) => withLinkProgress(onProgress, () => lib.link({ scope })),
@@ -67,6 +72,8 @@ export const themesPass: LinkPass = {
 export const malPass: LinkPass = {
   id: 'mal',
   label: 'Also check MyAnimeList',
+  short: 'MyAnimeList',
+  doneLabel: 'Checked MyAnimeList',
   detail: 'For shows AnimeThemes doesn’t have · one request per show, and MyAnimeList is sometimes down',
   optional: true,
   run: ({ lib, onProgress }) => withLinkProgress(onProgress, () => lib.link({ scope: 'unlinked', jikan: true })),
@@ -86,6 +93,8 @@ const catalogTargets = (items: PlaylistItem[], focus: ReadonlySet<string> | null
 export const catalogPass: LinkPass = {
   id: 'catalog',
   label: 'Search all of AnimeThemes',
+  short: 'Searching AnimeThemes',
+  doneLabel: 'Searched AnimeThemes',
   detail: 'For songs from shows that aren’t on your AniList list · 1–2 AnimeThemes requests per song, remembered for next time',
   optional: false,
   estimate: ({ items, focus }) => {
@@ -111,6 +120,8 @@ const appleTargets = (items: PlaylistItem[], focus: ReadonlySet<string> | null) 
 export const applePass: LinkPass = {
   id: 'apple',
   label: 'Look up English titles on Apple Music',
+  short: 'Apple Music lookup',
+  doneLabel: 'Looked up on Apple Music',
   detail: 'Gets each unlinked song’s Japanese name from the Japan store and matches again · one Apple Music search per song (20 a minute), remembered',
   optional: true,
   estimate: ({ items, focus }) => {

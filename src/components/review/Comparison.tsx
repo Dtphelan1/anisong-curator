@@ -3,7 +3,8 @@ import type { DupHit } from '../../lib/dedupe';
 import { songUrl, type ItunesTrack } from '../../lib/itunes';
 import type { MatchStatus, ReviewItem } from '../../lib/useMatching';
 import type { Reason } from '../../lib/reasons';
-import { hitWhere, mmss, ReasonChips } from './common';
+import { CompareCard, CompareText } from '../triage/Compare';
+import { hitWhere, mmss } from './common';
 
 interface Props {
   item: ReviewItem;
@@ -20,31 +21,17 @@ interface Props {
 /** Two columns, From the show (or In your playlist) | Apple Music match, and the reasons below. */
 export function Comparison({ item, track, status, error, onRetry, reasons, have, tone }: Props) {
   const t = item.theme;
+  const left = have ? (
+    <CompareText eyebrow={have.source === 'added' ? 'Added by the app' : `In your playlist · ${hitWhere(have)}`} eyebrowClass="have-text"
+      title={have.row.title} artist={have.row.artist || <span className="muted">Artist unknown</span>}
+      meta={[have.row.album, mmss(have.row.durationMs)].filter(Boolean).join(' · ')} />
+  ) : (
+    <CompareText eyebrow="From the show" title={t.songTitle ?? 'Unknown title'} native={t.songTitleNative}
+      artist={t.artists.join(', ') || <span className="muted">Artist unknown</span>} meta={t.source === 'jikan' ? 'MyAnimeList' : 'AnimeThemes'} />
+  );
   return (
-    <section className={`compare compare-${tone}`} aria-label={have ? 'Playlist entry and match' : 'Theme and match'}>
-      {have ? (
-        <div className="compare-col">
-          <span className="eyebrow have-text">{have.source === 'added' ? 'Added by the app' : `In your playlist · ${hitWhere(have)}`}</span>
-          <span className="compare-title">{have.row.title}</span>
-          <span className="compare-artist">{have.row.artist || <span className="muted">Artist unknown</span>}</span>
-          <span className="compare-meta">{[have.row.album, mmss(have.row.durationMs)].filter(Boolean).join(' · ')}</span>
-        </div>
-      ) : (
-        <div className="compare-col">
-          <span className="eyebrow">From the show</span>
-          <span className="compare-title">
-            {t.songTitle ?? 'Unknown title'}
-            {t.songTitleNative && <span className="compare-native"> {t.songTitleNative}</span>}
-          </span>
-          <span className="compare-artist">{t.artists.join(', ') || <span className="muted">Artist unknown</span>}</span>
-          <span className="compare-meta">{t.source === 'jikan' ? 'MyAnimeList' : 'AnimeThemes'}</span>
-        </div>
-      )}
-      <div className="compare-col compare-match">
-        <MatchColumn track={track} status={status} error={error} onRetry={onRetry} />
-      </div>
-      {reasons.length > 0 && <div className="compare-reasons"><ReasonChips reasons={reasons} /></div>}
-    </section>
+    <CompareCard tone={tone} label={have ? 'Playlist entry and match' : 'Theme and match'} left={left} rightClass="compare-match"
+      right={<MatchColumn track={track} status={status} error={error} onRetry={onRetry} />} reasons={reasons} />
   );
 }
 

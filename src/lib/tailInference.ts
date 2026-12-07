@@ -342,7 +342,7 @@ export function aliasArtistSim(a: string[], b: string[]): number {
   return best;
 }
 
-interface ArtistKeys { keys: string[]; swapped: string[] }
+export interface ArtistKeys { keys: string[]; swapped: string[] }
 const themeArtistKeys = new WeakMap<Theme, ArtistKeys>();
 function keysOfTheme(t: Theme): ArtistKeys {
   let k = themeArtistKeys.get(t);

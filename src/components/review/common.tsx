@@ -1,17 +1,10 @@
-import { useState, type CSSProperties } from 'react';
-import type { Show } from '../../types';
 import type { Decision } from '../../lib/db';
 import type { DupHit } from '../../lib/dedupe';
 import { confidenceOf } from '../../lib/matcher';
 import type { MatchResult } from '../../lib/matching';
 import type { MatchState } from '../../lib/queueView';
-import type { Reason } from '../../lib/reasons';
 
-export const mmss = (ms: number | null | undefined) => (ms ? `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')}` : '');
-
-/** Keys never fire while typing. */
-export const isTyping = (e: KeyboardEvent) =>
-  e.target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable);
+export { isTyping, mmss, ReasonChips, ShowCover } from '../triage/common';
 
 export function matchState(m: MatchResult | undefined, st: string | undefined): MatchState {
   if (st !== 'done' && st !== 'error') return 'pending';
@@ -33,24 +26,6 @@ export const STATE_TONE: Record<MatchState, 'ok' | 'warn' | 'bad' | 'wait'> = {
 export function ConfidencePill({ state, score }: { state: MatchState; score: number | null | undefined }) {
   const pct = (state === 'confident' || state === 'check') && score != null ? ` · ${Math.round(score * 100)}%` : '';
   return <span className={`pill tone-${STATE_TONE[state]}`}>{STATE_TEXT[state]}{pct}</span>;
-}
-
-/** A show's AniList cover, or a placeholder tinted from its id. */
-export function ShowCover({ show, size = 'sm' }: { show: Pick<Show, 'anilistId' | 'coverImage'>; size?: 'sm' | 'lg' }) {
-  const [failed, setFailed] = useState(false);
-  const style = { '--hue': (show.anilistId * 47) % 360 } as CSSProperties;
-  return show.coverImage && !failed
-    ? <img className={`cover cover-${size}`} src={show.coverImage} alt="" loading="lazy" style={style} onError={() => setFailed(true)} />
-    : <span className={`cover cover-${size} cover-ph`} style={style} aria-hidden="true" />;
-}
-
-export function ReasonChips({ reasons }: { reasons: Reason[] }) {
-  if (!reasons.length) return null;
-  return (
-    <ul className="reasons" aria-label="Why">
-      {reasons.map((r) => <li key={r.label} className={`chip-reason tone-${r.tone}`} title={r.title}>{r.label}</li>)}
-    </ul>
-  );
 }
 
 /** What will happen to a song, as a one-glyph queue mark. */

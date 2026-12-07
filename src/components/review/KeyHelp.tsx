@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
 import type { Phase } from '../../lib/session';
+import { KeyOverlay, type KeyRow } from '../triage/Feedback';
 
-type Row = [keys: string[], what: string];
+type Row = KeyRow;
 
 const MOVE: Row[] = [
   [['J', '→'], 'Next song'],
@@ -25,43 +25,12 @@ const HAVE: Row[] = [
   [['2'], 'Skip (the default)'],
 ];
 
-/** The keyboard shortcuts, on `?` (replacing the inline legend). */
+/** The review's keyboard shortcuts, on `?` (replacing the inline legend). */
 export function KeyHelp({ phase, onClose }: { phase: Phase; onClose: () => void }) {
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    close.current?.focus();
-    return () => { before?.focus?.(); };
-  }, []);
-  const decide = phase === 'have' ? HAVE : REVIEW;
   return (
-    <div className="keyhelp-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="keyhelp" role="dialog" aria-modal="true" aria-labelledby="keyhelp-title">
-        <div className="keyhelp-top">
-          <h2 id="keyhelp-title">Keyboard shortcuts</h2>
-          <button ref={close} className="icon-btn" onClick={onClose} aria-label="Close shortcuts" title="Close (Esc)">✕</button>
-        </div>
-        <div className="keyhelp-cols">
-          <KeyTable title={phase === 'have' ? 'Already have' : 'Decide'} rows={decide} />
-          <KeyTable title="Move and check" rows={MOVE} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function KeyTable({ title, rows }: { title: string; rows: Row[] }) {
-  return (
-    <section>
-      <h3 className="eyebrow">{title}</h3>
-      <dl className="keyhelp-list">
-        {rows.map(([ks, what]) => (
-          <div key={what} className="keyhelp-row">
-            <dt>{ks.map((k, i) => <span key={k}>{i > 0 && <span className="muted"> / </span>}<kbd>{k}</kbd></span>)}</dt>
-            <dd>{what}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <KeyOverlay onClose={onClose} sections={[
+      { title: phase === 'have' ? 'Already have' : 'Decide', rows: phase === 'have' ? HAVE : REVIEW },
+      { title: 'Move and check', rows: MOVE },
+    ]} />
   );
 }

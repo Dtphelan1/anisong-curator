@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { PHASE_LABEL, PHASES, type Phase } from '../../lib/session';
+import { PHASE_LABEL, PHASES, type Phase, type SessionPhase } from '../../lib/session';
+import { PhaseTabs, TriageHeader } from '../triage/Header';
 
 interface HeaderProps {
-  phase: Phase;
+  phase: SessionPhase;
   showCount: number;
   songCount: number;
   /** This pass: decided, searched (matched or not), and total songs. */
@@ -21,66 +21,32 @@ interface HeaderProps {
 
 /** Session summary, progress, "Saved", and the button to the next phase. Settings live in the app header's ⚙. */
 export function ReviewHeader(p: HeaderProps) {
-  const next = p.phase === 'review'
+  const next = p.phase === 'align' ? 'Next: Review →'
+    : p.phase === 'review'
     ? p.haveCount > 0 ? `Next: Already have (${p.haveCount}) →` : 'Next: Add to playlist →'
     : p.phase === 'have' ? 'Next: Add to playlist →' : null;
-  const pr = p.progress;
-  const pct = (n: number) => (pr && pr.total ? (n / pr.total) * 100 : 0);
-  const matching = pr ? pr.total - pr.matched : 0;
   return (
-    <header className="rv-header">
-      <button className="back-btn" onClick={p.onBack} title="Back to the songs" aria-label="Back to songs">←</button>
-      <span className="rv-sub">{p.showCount} show{p.showCount === 1 ? '' : 's'} · {p.songCount} songs</span>
-      {pr ? (
-        <div className="rv-progress" role="img"
-          aria-label={`${pr.done} of ${pr.total} decided${matching ? `, ${pr.matched} of ${pr.total} matched` : ''}`}
-          title={matching ? `Matching ${matching} more on Apple Music` : undefined}>
-          <div className={`bar ${p.phase === 'have' ? 'bar-have' : ''}`}>
-            <span className="bar-matched" style={{ width: `${pct(pr.matched)}%` }} />
-            <span className="bar-decided" style={{ width: `${pct(pr.done)}%` }} />
-          </div>
-          <span className="rv-count"><b>{pr.done}</b> of {pr.total}{matching > 0 && <span className="muted"> · {pr.matched} matched</span>}</span>
-        </div>
-      ) : <span className="spacer" />}
-      <ThrottleNotice until={p.throttleUntil} onRetry={p.onRetryNow} />
+    <TriageHeader onBack={p.onBack} backTitle="Back to songs" sub={<>{p.showCount} show{p.showCount === 1 ? '' : 's'} · {p.songCount} songs</>}
+      progress={p.progress} barClass={p.phase === 'have' ? 'bar-have' : ''} throttleUntil={p.throttleUntil} onRetryNow={p.onRetryNow}>
       <span className="saved" title="Decisions and your place are saved in this browser">● Saved</span>
       {p.phase === 'have' && p.haveUndecided > 0 && <button className="btn-line" onClick={p.onSkipRest}>Skip the rest ({p.haveUndecided})</button>}
-      {next && <button className={p.passDone ? 'btn-accent' : 'btn-line'} onClick={p.onNext}>{next}</button>}
-    </header>
+      {next && <button className={p.passDone || p.phase === 'align' ? 'btn-accent' : 'btn-line'} onClick={p.onNext}>{next}</button>}
+    </TriageHeader>
   );
 }
 
-/** "Apple Music is slowing requests · retrying in 23 s · Retry now", while a throttle pause lasts. */
-function ThrottleNotice({ until, onRetry }: { until: number; onRetry: () => void }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (until <= Date.now()) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [until]);
-  const left = Math.ceil((until - now) / 1000);
-  if (left <= 0) return null;
-  return (
-    <span className="throttle" role="status">
-      Apple Music is slowing requests · retrying in {left} s
-      <button className="btn-line btn-sm" onClick={onRetry}>Retry now</button>
-    </span>
-  );
-}
-
-/** "1 · Review · 34", "2 · Already have · 4", "3 · Add to playlist", with ✓ on finished phases. Each is clickable. */
-export function PhaseBar({ phase, counts, finished, onPhase }: {
-  phase: Phase; counts: Partial<Record<Phase, number>>; finished: Record<Phase, boolean>; onPhase: (p: Phase) => void;
+/**
+ * "1 · Review · 34", "2 · Already have · 4", "3 · Add to playlist", with ✓ on
+ * finished phases. Each is clickable. `align` adds "0 · Align playlist · N"
+ * in front, while playlist songs are waiting for a call.
+ */
+export function PhaseBar({ phase, counts, finished, onPhase, align }: {
+  phase: SessionPhase; counts: Partial<Record<Phase, number>>; finished: Record<Phase, boolean>; onPhase: (p: SessionPhase) => void;
+  align?: { count: number; finished: boolean } | null;
 }) {
-  return (
-    <nav className="phasebar" aria-label="Session phases">
-      {PHASES.map((ph, i) => (
-        <button key={ph} className={`phase ${ph === phase ? 'on' : ''} ${finished[ph] ? 'finished' : ''} phase-${ph}`}
-          aria-current={ph === phase ? 'step' : undefined} onClick={() => onPhase(ph)}>
-          {finished[ph] ? '✓' : `${i + 1} ·`} {PHASE_LABEL[ph]}{counts[ph] !== undefined && ` · ${counts[ph]}`}
-        </button>
-      ))}
-    </nav>
-  );
+  const tabs = [
+    ...(align ? [{ id: 'align', number: 0, label: 'Align playlist', count: align.count, finished: align.finished }] : []),
+    ...PHASES.map((ph, i) => ({ id: ph, number: i + 1, label: PHASE_LABEL[ph], count: counts[ph], finished: finished[ph] })),
+  ];
+  return <PhaseTabs tabs={tabs} current={phase} onPick={(id) => onPhase(id as SessionPhase)} />;
 }

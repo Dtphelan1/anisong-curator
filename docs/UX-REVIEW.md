@@ -154,6 +154,29 @@ control, because the misses are where the user's judgement matters.
   the show named). On a real playlist: all 13 right guesses kept, all 28
   noise guesses gone.
 
+## Align your playlist: linking as a triage session ✅
+On a real playlist the first link left 52 songs needing a call in the 720 px
+setup column, with the four pass cards taking two thirds of the screen and
+inconsistent buttons ("Link 1" for guesses, "Keep" without a key for weak
+links). Linking is "phase 0": it now gets the review's space and tools.
+- [x] **Shared triage components** extracted from the review (split layout,
+  queue pane, comparison and chips, decision bar, player, header and
+  progress, phase tabs, undo toast, live region, `?` overlay). The review
+  looks and behaves exactly as before (pixel-identical screenshots).
+- [x] **The alignment view:** queue of songs that need a call (filters, by
+  show), a card with your playlist's copy next to the OP/ED and evidence
+  chips, a preview of your song, and `1` Link / `2` Not it / `3` Later / `C`
+  Pick another, with undo.
+- [x] **One verb:** **Link** for guesses and weak links alike, always with
+  its key.
+- [x] **The passes in one strip** above the split view, with inline progress
+  and the Apple Music throttle message.
+- [x] **Full width everywhere:** setup's step (step dots on top), and
+  Settings › Playlist's **Link songs…** and **Save sync** open a page
+  instead of the panel.
+- [x] **Phase 0 in a review session** ("0 · Align playlist · N") while songs
+  need a call; never blocking, gone at zero.
+
 ## Batch B: faster, safer decisions
 - [x] **Undo toast** after each decision ("Kept *Hologram* (held back) ·
   Undo"), fixed to the bottom edge so the card never moves, for 5 s; `U`

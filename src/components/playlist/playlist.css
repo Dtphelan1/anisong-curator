@@ -105,31 +105,3 @@
 .pl-picker li { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
 .pl-foot { font-size: 12px; color: var(--muted); padding: 10px 12px; border-top: 1px solid var(--line); }
 .pill.tone-have { background: var(--have-bg); color: var(--have); }
-
-/* "Link your playlist": passes, summary, the songs that need a call */
-.pl-linkstep { display: flex; flex-direction: column; gap: 14px; }
-.pl-linkstep p { margin: 0; }
-.pl-passes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.pl-pass { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-.pl-pass-mark { width: 22px; height: 22px; flex: none; border-radius: 11px; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--muted); }
-.pl-pass.is-done .pl-pass-mark { background: var(--ok-bg); color: var(--ok); }
-.pl-pass.is-running .pl-pass-mark { background: var(--accent-bg); color: var(--accent); }
-.pl-pass.is-error .pl-pass-mark { background: var(--bad-bg); color: var(--bad); }
-.pl-pass-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.pl-pass-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.pl-attention { display: flex; flex-direction: column; gap: 8px; }
-.pl-attention-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.pl-attn-list { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
-.pl-attn { padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; display: flex; flex-direction: column; gap: 8px; }
-.pl-attn:last-child { border-bottom: 0; }
-.pl-attn.is-current { background: var(--accent-bg); box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
-/* Song on the first line, the proposed link under it, the actions on the right. */
-.pl-attn-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name actions" "guess actions"; gap: 4px 12px; align-items: center; font-size: 13px; }
-.pl-attn-row .pl-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-attn-guess { grid-area: guess; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-attn-actions { grid-area: actions; display: flex; gap: 6px; align-items: center; }
-.pl-attn-actions kbd { margin-left: 4px; }
-@media (max-width: 560px) {
-  .pl-attn-row { grid-template-columns: 1fr; grid-template-areas: "name" "guess" "actions"; }
-  .pl-attn-row .pl-name, .pl-attn-guess { white-space: normal; }
-}

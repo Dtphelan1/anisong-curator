@@ -3,7 +3,8 @@ import { SETUP_STEPS, type SetupStep } from '../lib/settings';
 
 /**
  * A tiny hash router: `#/welcome`, `#/setup/<step>`, `#/anime`, `#/review`,
- * `#/playlist`, plus `?settings=<section>` for the Settings panel over any
+ * `#/playlist`, `#/align` (and `#/align/new`, a re-sync's new songs), plus
+ * `?settings=<section>` for the Settings panel over any
  * page. Browser Back works; a reload lands where you were.
  */
 export type SettingsSection = 'anilist' | 'playlist' | 'shortcuts' | 'prefs' | 'data';
@@ -14,7 +15,9 @@ export type Page =
   | { name: 'setup'; step: SetupStep }
   | { name: 'anime' }
   | { name: 'review' }
-  | { name: 'playlist' };
+  | { name: 'playlist' }
+  /** Align the playlist: every song, or only a re-sync's new ones. */
+  | { name: 'align'; only: 'new' | null };
 
 export interface Route {
   page: Page;
@@ -37,17 +40,21 @@ export function parseHash(hash: string): Route | null {
   if (head === 'welcome') page = { name: 'welcome' };
   else if (head === 'setup') page = { name: 'setup', step: (STEPS as string[]).includes(sub ?? '') ? (sub as SetupStep) : 'anilist' };
   else if (head === 'anime' || head === 'review' || head === 'playlist') page = { name: head };
+  else if (head === 'align') page = { name: 'align', only: sub === 'new' ? 'new' : null };
   if (!page) return null;
   return { page, settings };
 }
 
 export function formatRoute({ page, settings }: Route): string {
-  const path = page.name === 'setup' ? `/setup/${page.step}` : `/${page.name}`;
+  const path = page.name === 'setup' ? `/setup/${page.step}` : page.name === 'align' ? `/align${page.only ? `/${page.only}` : ''}` : `/${page.name}`;
   return `#${path}${settings ? `?settings=${settings}` : ''}`;
 }
 
 export function samePage(a: Page, b: Page): boolean {
-  return a.name === b.name && (a.name !== 'setup' || a.step === (b as typeof a).step);
+  if (a.name !== b.name) return false;
+  if (a.name === 'setup') return a.step === (b as typeof a).step;
+  if (a.name === 'align') return a.only === (b as typeof a).only;
+  return true;
 }
 
 export type Navigate = (to: Partial<Route>, opts?: { replace?: boolean }) => void;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { displayTitle } from '../../lib/anilist';
 import type { DecisionValue, PlaylistSnapshot } from '../../lib/db';
 import { addedAsRows, checkSources, indexRows, themeNames, withStoreName, type DupHit } from '../../lib/dedupe';
@@ -10,8 +10,8 @@ import {
 } from '../../lib/queueView';
 import { stopSample } from '../../lib/sampler';
 import {
-  decisionVerb, EMPTY_SESSION, nextPhase, parseSession, partition, pushUndo, sessionScope, wholeShowLaterKeys,
-  type Phase, type RecordedBatch, type SessionState, type UndoEntry,
+  decisionVerb, EMPTY_SESSION, nextPhase, parseSession, partition, sessionScope, wholeShowLaterKeys,
+  type Phase, type RecordedBatch, type SessionPhase, type SessionState, type UndoEntry,
 } from '../../lib/session';
 import { themeLabel } from '../../lib/themeLabel';
 import { chosenTrack } from '../../lib/tailInference';
@@ -24,11 +24,10 @@ import { isTyping, matchState, STATE_TEXT } from './common';
 import { QueuePanel } from './QueuePanel';
 import { PhaseBar, ReviewHeader } from './ReviewHeader';
 import { SongCard, type CardShared } from './SongCard';
-import { UndoToast, type ToastState } from './UndoToast';
 import { KeyHelp } from './KeyHelp';
+import { KeyLegendButton, LiveRegion, UndoToast, useAnnouncer, useUndoStack } from '../triage/Feedback';
+import { TriageSplit } from '../triage/Layout';
 
-/** How long the undo toast stays up. */
-const TOAST_MS = 5000;
 const songName = (it: ReviewItem) => it.theme.songTitle ?? it.theme.songTitleNative ?? themeLabel(it.theme);
 
 interface Props {
@@ -45,6 +44,11 @@ interface Props {
   onNewSession: () => void;
   onAdded?: (anilistIds: number[]) => { prevBound: number | null; prevSelection: unknown } | undefined;
   onAddedUndone?: (prevBound: number | null, prevSelection: unknown) => void;
+  /**
+   * Phase 0, "Align playlist": playlist songs waiting for a call (e.g. after a
+   * re-sync). Shown before the review while `count` > 0; never blocks it.
+   */
+  align?: { count: number; render: (onDone: () => void) => ReactNode } | null;
 }
 
 const VIEW_KEY = 'anisong-curator.queueView';
@@ -64,7 +68,7 @@ const OPEN_BY_DEFAULT: MatchState[] = ['check', 'unlikely', 'no-match', 'error']
  * the Review step). Owns the state, the keys and the saved place; the
  * components under review/ render it.
  */
-export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, playlistName, onSettings, onBack, onNewSession, onAdded, onAddedUndone }: Props) {
+export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, playlistName, onSettings, onBack, onNewSession, onAdded, onAddedUndone, align = null }: Props) {
   const keys = useMemo(() => items.map((i) => i.key), [items]);
   const byKey = useMemo(() => new Map(items.map((i) => [i.key, i])), [items]);
   const scope = sessionScope(keys);
@@ -72,7 +76,8 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   // ---- Saved place: phase, the current song of each pass, the recorded batch ----
   const [session, setSession] = useState<SessionState>(() => load(SESSION_KEY, (raw) => parseSession(raw, scope), EMPTY_SESSION));
   useEffect(() => { store(SESSION_KEY, { ...session, scope }); }, [session, scope]);
-  const phase = session.phase;
+  // Phase 0 only exists while the app offers it; a saved "align" without it reopens the review.
+  const phase: SessionPhase = session.phase === 'align' && !align ? 'review' : session.phase;
   const curReview = session.current.review && byKey.has(session.current.review) ? session.current.review : undefined;
   const curHave = session.current.have && byKey.has(session.current.have) ? session.current.have : undefined;
   const setCurrent = useCallback((pass: 'review' | 'have', key: string | null) =>
@@ -174,9 +179,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   }, [decisions, order, activeKey, phase, passes, goTo]);
 
   // ---- Screen readers: one polite live region, and focus back on the song after a decision ----
-  const [announce, setAnnounce] = useState('');
-  /** Same text twice still announces (a trailing no-break space makes it a change). */
-  const say = useCallback((text: string) => setAnnounce((prev) => (prev === text ? `${text} ` : text)), []);
+  const { text: announce, say } = useAnnouncer();
   const describe = useCallback((key: string | null) => {
     const it = key ? byKey.get(key) : undefined;
     return it ? `${songName(it)}, ${themeLabel(it.theme)} of ${displayTitle(it.show)}` : null;
@@ -191,7 +194,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     say(next ? `${what}. Next: ${next}` : `${what}.`);
     focusSong();
   }, [describe, say, focusSong]);
-  const goPhase = useCallback((ph: Phase) => {
+  const goPhase = useCallback((ph: SessionPhase) => {
     setSession((s) => {
       const cur = { ...s.current };
       // Entering the already-have pass: start at its first undecided song.
@@ -230,31 +233,22 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   useEffect(() => { stopSample(); }, [activeKey, phase]);
 
   // ---- Undo: the last few decisions, one at a time (U or the toast) ----
-  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const undoSeq = useRef(0);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), TOAST_MS);
-    return () => clearTimeout(t);
-  }, [toast]);
+  const undo = useUndoStack<UndoEntry>();
   /** Record what `keys` were before a decision, so it can be undone. */
   const remember = useCallback((ks: string[], verb: string, title: string, focus: string) => {
-    const entry: UndoEntry = { id: ++undoSeq.current, pass, focus, prev: ks.map((k) => [k, decisions.get(k)]), verb, title };
-    setUndoStack((s) => pushUndo(s, entry));
-    setToast({ entry });
-  }, [pass, decisions]);
+    undo.push({ id: undo.nextId(), pass, focus, prev: ks.map((k) => [k, decisions.get(k)]), verb, title });
+  }, [pass, decisions, undo]);
   const undoLast = useCallback(async () => {
-    const entry = undoStack[undoStack.length - 1];
+    const entry = undo.top;
     if (!entry) return;
-    setUndoStack((s) => s.slice(0, -1));
+    undo.pop();
     await restore(entry.prev);
     // Back to the song, in its pass.
     setSession((s) => ({ ...s, phase: entry.pass, current: { ...s.current, [entry.pass]: entry.focus } }));
-    setToast({ entry, undone: true });
+    undo.showUndone(entry);
     say(`Undone: ${entry.verb}${entry.title ? ` ${entry.title}` : ''}. Back on ${describe(entry.focus) ?? 'the song'}.`);
     focusSong();
-  }, [undoStack, restore, say, describe, focusSong]);
+  }, [undo, restore, say, describe, focusSong]);
 
   // ---- Decisions ----
   const doDecide = useCallback(async (d: DecisionValue, addAnyway = false) => {
@@ -301,7 +295,8 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const [keysOpen, setKeysOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || phase === 'add') return;
+      // Add to playlist has no keys; Align playlist has its own.
+      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || phase === 'add' || phase === 'align') return;
       // The shortcuts overlay is modal: only ? and Esc while it's open.
       if (keysOpen) {
         if (e.key === 'Escape' || e.key === '?') { setKeysOpen(false); e.preventDefault(); }
@@ -356,7 +351,8 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     notItOpen, onNotIt: toggleNotIt, onChoose: choosePick, onRetry: () => { if (item) rematch(item); },
     onUndo: () => { if (item) decide(item.key, null, null); },
   };
-  const next = nextPhase(phase, passes.have.length);
+  const next: SessionPhase | null = phase === 'align' ? 'review' : nextPhase(phase, passes.have.length);
+  const showAlign = !!align && (align.count > 0 || phase === 'align');
 
   return (
     <div className="rv">
@@ -370,9 +366,12 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
         onNext={() => next && goPhase(next)} onSkipRest={skipRest} onBack={onBack}
       />
       <PhaseBar phase={phase} counts={{ review: passes.review.length, have: passes.have.length }}
-        finished={{ review: reviewFinished, have: haveFinished, add: !!session.done }} onPhase={goPhase} />
+        finished={{ review: reviewFinished, have: haveFinished, add: !!session.done }} onPhase={goPhase}
+        align={showAlign && align ? { count: align.count, finished: align.count === 0 } : null} />
 
-      {phase === 'add' ? (
+      {phase === 'align' && align ? (
+        align.render(() => goPhase('review'))
+      ) : phase === 'add' ? (
         <AddToPlaylistView
           items={items} byKey={byKey} review={passes.review} have={passes.have} decisions={decisions} matches={matches}
           country={country} playlistName={playlistName} playlist={playlist} snapshot={snapshot} onSnapshot={onSnapshot}
@@ -381,13 +380,11 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
           onPick={pickFromAdd} onNewSession={onNewSession} onAdded={onAdded} onAddedUndone={onAddedUndone}
         />
       ) : (
-        <div className="rv-split">
-          {phase === 'review'
+        <TriageSplit mainRef={mainRef} mainLabel="Song under review" queue={phase === 'review'
             ? <QueuePanel items={byKey} entries={reviewEntries} allEntries={entries} order={reviewOrder} currentKey={reviewKey} onPick={goTo} onStep={step}
                 decisions={decisions} hits={hits} view={view} onView={setView} stale={stale} onRefresh={refreshOrder}
                 haveCount={passes.have.length} canCheck={canCheck} onSync={() => { setSyncOpen(true); goPhase('add'); }} />
-            : <HaveQueue items={byKey} order={haveOrder} currentKey={haveKey} onPick={goTo} onStep={step} decisions={decisions} hits={hits} />}
-          <main className="rv-main" ref={mainRef} aria-label="Song under review">
+            : <HaveQueue items={byKey} order={haveOrder} currentKey={haveKey} onPick={goTo} onStep={step} decisions={decisions} hits={hits} />}>
             {item ? (
               phase === 'review'
                 ? <SongCard key={item.key} item={item} {...shared} state={state} onDecide={(d) => doDecide(d)} onAddAnyway={addAnywayReview} onLaterShow={laterShow}
@@ -397,26 +394,15 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
               <div className="rv-empty">
                 <h2>{phase === 'have' ? 'Nothing you already have' : 'No new songs to review'}</h2>
                 <p className="muted">{phase === 'have' ? 'None of the matched songs are in your playlist.' : 'Every song here is already in your playlist.'}</p>
-                {next && <button className="btn-accent" onClick={() => goPhase(next)}>Next: {next === 'have' ? 'Already have' : 'Add to playlist'} →</button>}
+                {next && next !== 'review' && <button className="btn-accent" onClick={() => goPhase(next)}>Next: {next === 'have' ? 'Already have' : 'Add to playlist'} →</button>}
               </div>
             )}
-            <KeyLegend onOpen={() => setKeysOpen(true)} />
-          </main>
-        </div>
+            <KeyLegendButton onOpen={() => setKeysOpen(true)} />
+        </TriageSplit>
       )}
-      {keysOpen && <KeyHelp phase={phase} onClose={() => setKeysOpen(false)} />}
-      <p className="sr-only sr-live" role="status" aria-live="polite">{announce}</p>
-      <UndoToast toast={toast} canUndo={undoStack.length > 0 && undoStack[undoStack.length - 1]!.id === toast?.entry.id}
-        onUndo={() => void undoLast()} onClose={() => setToast(null)} />
+      {keysOpen && phase !== 'align' && <KeyHelp phase={phase} onClose={() => setKeysOpen(false)} />}
+      <LiveRegion text={announce} />
+      <UndoToast toast={undo.toast} canUndo={undo.canUndo} onUndo={() => void undoLast()} onClose={undo.close} />
     </div>
-  );
-}
-
-/** Where the inline legend was: one quiet button for the `?` overlay. */
-function KeyLegend({ onOpen }: { onOpen: () => void }) {
-  return (
-    <p className="legend">
-      <button className="link legend-btn" onClick={onOpen} title="Keyboard shortcuts (?)">Keyboard shortcuts <kbd>?</kbd></button>
-    </p>
   );
 }
