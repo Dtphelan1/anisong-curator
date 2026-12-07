@@ -10,7 +10,7 @@ import {
 } from '../../lib/queueView';
 import { stopSample } from '../../lib/sampler';
 import {
-  decisionVerb, EMPTY_SESSION, nextPhase, parseSession, partition, pushUndo, sessionScope, wholeShowLaterKeys,
+  decisionVerb, EMPTY_SESSION, nextPhase, parseSession, partition, sessionScope, wholeShowLaterKeys,
   type Phase, type RecordedBatch, type SessionState, type UndoEntry,
 } from '../../lib/session';
 import { themeLabel } from '../../lib/themeLabel';
@@ -24,11 +24,10 @@ import { isTyping, matchState, STATE_TEXT } from './common';
 import { QueuePanel } from './QueuePanel';
 import { PhaseBar, ReviewHeader } from './ReviewHeader';
 import { SongCard, type CardShared } from './SongCard';
-import { UndoToast, type ToastState } from './UndoToast';
 import { KeyHelp } from './KeyHelp';
+import { KeyLegendButton, LiveRegion, UndoToast, useAnnouncer, useUndoStack } from '../triage/Feedback';
+import { TriageSplit } from '../triage/Layout';
 
-/** How long the undo toast stays up. */
-const TOAST_MS = 5000;
 const songName = (it: ReviewItem) => it.theme.songTitle ?? it.theme.songTitleNative ?? themeLabel(it.theme);
 
 interface Props {
@@ -174,9 +173,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   }, [decisions, order, activeKey, phase, passes, goTo]);
 
   // ---- Screen readers: one polite live region, and focus back on the song after a decision ----
-  const [announce, setAnnounce] = useState('');
-  /** Same text twice still announces (a trailing no-break space makes it a change). */
-  const say = useCallback((text: string) => setAnnounce((prev) => (prev === text ? `${text} ` : text)), []);
+  const { text: announce, say } = useAnnouncer();
   const describe = useCallback((key: string | null) => {
     const it = key ? byKey.get(key) : undefined;
     return it ? `${songName(it)}, ${themeLabel(it.theme)} of ${displayTitle(it.show)}` : null;
@@ -230,31 +227,22 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   useEffect(() => { stopSample(); }, [activeKey, phase]);
 
   // ---- Undo: the last few decisions, one at a time (U or the toast) ----
-  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const undoSeq = useRef(0);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), TOAST_MS);
-    return () => clearTimeout(t);
-  }, [toast]);
+  const undo = useUndoStack<UndoEntry>();
   /** Record what `keys` were before a decision, so it can be undone. */
   const remember = useCallback((ks: string[], verb: string, title: string, focus: string) => {
-    const entry: UndoEntry = { id: ++undoSeq.current, pass, focus, prev: ks.map((k) => [k, decisions.get(k)]), verb, title };
-    setUndoStack((s) => pushUndo(s, entry));
-    setToast({ entry });
-  }, [pass, decisions]);
+    undo.push({ id: undo.nextId(), pass, focus, prev: ks.map((k) => [k, decisions.get(k)]), verb, title });
+  }, [pass, decisions, undo]);
   const undoLast = useCallback(async () => {
-    const entry = undoStack[undoStack.length - 1];
+    const entry = undo.top;
     if (!entry) return;
-    setUndoStack((s) => s.slice(0, -1));
+    undo.pop();
     await restore(entry.prev);
     // Back to the song, in its pass.
     setSession((s) => ({ ...s, phase: entry.pass, current: { ...s.current, [entry.pass]: entry.focus } }));
-    setToast({ entry, undone: true });
+    undo.showUndone(entry);
     say(`Undone: ${entry.verb}${entry.title ? ` ${entry.title}` : ''}. Back on ${describe(entry.focus) ?? 'the song'}.`);
     focusSong();
-  }, [undoStack, restore, say, describe, focusSong]);
+  }, [undo, restore, say, describe, focusSong]);
 
   // ---- Decisions ----
   const doDecide = useCallback(async (d: DecisionValue, addAnyway = false) => {
@@ -370,7 +358,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
         onNext={() => next && goPhase(next)} onSkipRest={skipRest} onBack={onBack}
       />
       <PhaseBar phase={phase} counts={{ review: passes.review.length, have: passes.have.length }}
-        finished={{ review: reviewFinished, have: haveFinished, add: !!session.done }} onPhase={goPhase} />
+        finished={{ review: reviewFinished, have: haveFinished, add: !!session.done }} onPhase={(ph) => { if (ph !== 'align') goPhase(ph); }} />
 
       {phase === 'add' ? (
         <AddToPlaylistView
@@ -381,13 +369,11 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
           onPick={pickFromAdd} onNewSession={onNewSession} onAdded={onAdded} onAddedUndone={onAddedUndone}
         />
       ) : (
-        <div className="rv-split">
-          {phase === 'review'
+        <TriageSplit mainRef={mainRef} mainLabel="Song under review" queue={phase === 'review'
             ? <QueuePanel items={byKey} entries={reviewEntries} allEntries={entries} order={reviewOrder} currentKey={reviewKey} onPick={goTo} onStep={step}
                 decisions={decisions} hits={hits} view={view} onView={setView} stale={stale} onRefresh={refreshOrder}
                 haveCount={passes.have.length} canCheck={canCheck} onSync={() => { setSyncOpen(true); goPhase('add'); }} />
-            : <HaveQueue items={byKey} order={haveOrder} currentKey={haveKey} onPick={goTo} onStep={step} decisions={decisions} hits={hits} />}
-          <main className="rv-main" ref={mainRef} aria-label="Song under review">
+            : <HaveQueue items={byKey} order={haveOrder} currentKey={haveKey} onPick={goTo} onStep={step} decisions={decisions} hits={hits} />}>
             {item ? (
               phase === 'review'
                 ? <SongCard key={item.key} item={item} {...shared} state={state} onDecide={(d) => doDecide(d)} onAddAnyway={addAnywayReview} onLaterShow={laterShow}
@@ -400,23 +386,12 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
                 {next && <button className="btn-accent" onClick={() => goPhase(next)}>Next: {next === 'have' ? 'Already have' : 'Add to playlist'} →</button>}
               </div>
             )}
-            <KeyLegend onOpen={() => setKeysOpen(true)} />
-          </main>
-        </div>
+            <KeyLegendButton onOpen={() => setKeysOpen(true)} />
+        </TriageSplit>
       )}
       {keysOpen && <KeyHelp phase={phase} onClose={() => setKeysOpen(false)} />}
-      <p className="sr-only sr-live" role="status" aria-live="polite">{announce}</p>
-      <UndoToast toast={toast} canUndo={undoStack.length > 0 && undoStack[undoStack.length - 1]!.id === toast?.entry.id}
-        onUndo={() => void undoLast()} onClose={() => setToast(null)} />
+      <LiveRegion text={announce} />
+      <UndoToast toast={undo.toast} canUndo={undo.canUndo} onUndo={() => void undoLast()} onClose={undo.close} />
     </div>
-  );
-}
-
-/** Where the inline legend was: one quiet button for the `?` overlay. */
-function KeyLegend({ onOpen }: { onOpen: () => void }) {
-  return (
-    <p className="legend">
-      <button className="link legend-btn" onClick={onOpen} title="Keyboard shortcuts (?)">Keyboard shortcuts <kbd>?</kbd></button>
-    </p>
   );
 }

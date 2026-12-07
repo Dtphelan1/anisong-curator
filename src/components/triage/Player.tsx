@@ -3,7 +3,7 @@ import { claim } from '../../lib/sampler';
 import { mmss } from './common';
 
 interface Props {
-  /** The card's own audio element: the review's `space` key plays and pauses it. */
+  /** The card's own audio element: `space` plays and pauses it. */
   audioRef: React.RefObject<HTMLAudioElement>;
   url: string | null | undefined;
   autoplay: boolean;
