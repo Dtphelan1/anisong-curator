@@ -52,6 +52,19 @@ const TITLES: Record<SetupStep, { title: string; lead?: string; skippable: boole
   prefs: { title: 'Preferences', skippable: true },
 };
 
+/** "● ● ━ ○ ○ Step 3 of 5 · optional": where you are in setup. */
+export function SetupDots({ step, settings }: { step: SetupStep; settings: Settings }) {
+  const i = SETUP_STEPS.indexOf(step);
+  return (
+    <div className="setup-dots" aria-label={`Step ${i + 1} of ${SETUP_STEPS.length}`}>
+      {SETUP_STEPS.map((s, j) => (
+        <span key={s} className={`dot ${j === i ? 'on' : ''} ${settings.onboarding.steps[s] ? 'done' : ''}`} />
+      ))}
+      <span className="muted">Step {i + 1} of {SETUP_STEPS.length}{TITLES[step].skippable && ' · optional'}</span>
+    </div>
+  );
+}
+
 interface StepProps {
   step: SetupStep;
   settings: Settings;
@@ -59,16 +72,14 @@ interface StepProps {
   anilist: ReturnType<typeof useAniList>;
   /** The playlist library's import (setup variant). */
   playlistSlot?: ReactNode;
-  /** The linking step (setup variant). */
-  linkSlot?: ReactNode;
   /** Mark this step and move on (or back). */
   onStep: (state: StepState) => void;
   onBack: () => void;
-  /** The step's own component has Continue / Skip (the playlist import and the linking step do). */
+  /** The step's own component has Continue / Skip (the playlist import does). */
   ownActions?: boolean;
 }
 
-export function SetupStepPage({ step, settings, update, anilist, playlistSlot, linkSlot, onStep, onBack, ownActions = false }: StepProps) {
+export function SetupStepPage({ step, settings, update, anilist, playlistSlot, onStep, onBack, ownActions = false }: StepProps) {
   const i = SETUP_STEPS.indexOf(step);
   const t = TITLES[step];
   const last = i === SETUP_STEPS.length - 1;
@@ -76,19 +87,15 @@ export function SetupStepPage({ step, settings, update, anilist, playlistSlot, l
   const body: Record<SetupStep, ReactNode> = {
     anilist: <AniListSection mode="setup" settings={settings} update={update} anilist={anilist} />,
     playlist: <PlaylistSection mode="setup" settings={settings} update={update}>{playlistSlot}</PlaylistSection>,
-    link: <div className="set-section">{linkSlot}</div>,
+    // Linking is its own full-width page (the playlist alignment), not a step in this column.
+    link: null,
     shortcuts: <ShortcutsSection mode="setup" settings={settings} update={update} />,
     prefs: <PreferencesSection mode="setup" settings={settings} update={update} />,
   };
 
   return (
     <main className="setup">
-      <div className="setup-dots" aria-label={`Step ${i + 1} of ${SETUP_STEPS.length}`}>
-        {SETUP_STEPS.map((s, j) => (
-          <span key={s} className={`dot ${j === i ? 'on' : ''} ${settings.onboarding.steps[s] ? 'done' : ''}`} />
-        ))}
-        <span className="muted">Step {i + 1} of {SETUP_STEPS.length}{t.skippable && ' · optional'}</span>
-      </div>
+      <SetupDots step={step} settings={settings} />
       <h1>{t.title}</h1>
       {t.lead && <p className="setup-lead">{t.lead}</p>}
       {body[step]}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { displayTitle } from '../../lib/anilist';
 import type { DecisionValue, PlaylistSnapshot } from '../../lib/db';
 import { addedAsRows, checkSources, indexRows, themeNames, withStoreName, type DupHit } from '../../lib/dedupe';
@@ -11,7 +11,7 @@ import {
 import { stopSample } from '../../lib/sampler';
 import {
   decisionVerb, EMPTY_SESSION, nextPhase, parseSession, partition, sessionScope, wholeShowLaterKeys,
-  type Phase, type RecordedBatch, type SessionState, type UndoEntry,
+  type Phase, type RecordedBatch, type SessionPhase, type SessionState, type UndoEntry,
 } from '../../lib/session';
 import { themeLabel } from '../../lib/themeLabel';
 import { chosenTrack } from '../../lib/tailInference';
@@ -44,6 +44,11 @@ interface Props {
   onNewSession: () => void;
   onAdded?: (anilistIds: number[]) => { prevBound: number | null; prevSelection: unknown } | undefined;
   onAddedUndone?: (prevBound: number | null, prevSelection: unknown) => void;
+  /**
+   * Phase 0, "Align playlist": playlist songs waiting for a call (e.g. after a
+   * re-sync). Shown before the review while `count` > 0; never blocks it.
+   */
+  align?: { count: number; render: (onDone: () => void) => ReactNode } | null;
 }
 
 const VIEW_KEY = 'anisong-curator.queueView';
@@ -63,7 +68,7 @@ const OPEN_BY_DEFAULT: MatchState[] = ['check', 'unlikely', 'no-match', 'error']
  * the Review step). Owns the state, the keys and the saved place; the
  * components under review/ render it.
  */
-export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, playlistName, onSettings, onBack, onNewSession, onAdded, onAddedUndone }: Props) {
+export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, playlistName, onSettings, onBack, onNewSession, onAdded, onAddedUndone, align = null }: Props) {
   const keys = useMemo(() => items.map((i) => i.key), [items]);
   const byKey = useMemo(() => new Map(items.map((i) => [i.key, i])), [items]);
   const scope = sessionScope(keys);
@@ -71,7 +76,8 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   // ---- Saved place: phase, the current song of each pass, the recorded batch ----
   const [session, setSession] = useState<SessionState>(() => load(SESSION_KEY, (raw) => parseSession(raw, scope), EMPTY_SESSION));
   useEffect(() => { store(SESSION_KEY, { ...session, scope }); }, [session, scope]);
-  const phase = session.phase;
+  // Phase 0 only exists while the app offers it; a saved "align" without it reopens the review.
+  const phase: SessionPhase = session.phase === 'align' && !align ? 'review' : session.phase;
   const curReview = session.current.review && byKey.has(session.current.review) ? session.current.review : undefined;
   const curHave = session.current.have && byKey.has(session.current.have) ? session.current.have : undefined;
   const setCurrent = useCallback((pass: 'review' | 'have', key: string | null) =>
@@ -188,7 +194,7 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     say(next ? `${what}. Next: ${next}` : `${what}.`);
     focusSong();
   }, [describe, say, focusSong]);
-  const goPhase = useCallback((ph: Phase) => {
+  const goPhase = useCallback((ph: SessionPhase) => {
     setSession((s) => {
       const cur = { ...s.current };
       // Entering the already-have pass: start at its first undecided song.
@@ -289,7 +295,8 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
   const [keysOpen, setKeysOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || phase === 'add') return;
+      // Add to playlist has no keys; Align playlist has its own.
+      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || phase === 'add' || phase === 'align') return;
       // The shortcuts overlay is modal: only ? and Esc while it's open.
       if (keysOpen) {
         if (e.key === 'Escape' || e.key === '?') { setKeysOpen(false); e.preventDefault(); }
@@ -344,7 +351,8 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
     notItOpen, onNotIt: toggleNotIt, onChoose: choosePick, onRetry: () => { if (item) rematch(item); },
     onUndo: () => { if (item) decide(item.key, null, null); },
   };
-  const next = nextPhase(phase, passes.have.length);
+  const next: SessionPhase | null = phase === 'align' ? 'review' : nextPhase(phase, passes.have.length);
+  const showAlign = !!align && (align.count > 0 || phase === 'align');
 
   return (
     <div className="rv">
@@ -358,9 +366,12 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
         onNext={() => next && goPhase(next)} onSkipRest={skipRest} onBack={onBack}
       />
       <PhaseBar phase={phase} counts={{ review: passes.review.length, have: passes.have.length }}
-        finished={{ review: reviewFinished, have: haveFinished, add: !!session.done }} onPhase={(ph) => { if (ph !== 'align') goPhase(ph); }} />
+        finished={{ review: reviewFinished, have: haveFinished, add: !!session.done }} onPhase={goPhase}
+        align={showAlign && align ? { count: align.count, finished: align.count === 0 } : null} />
 
-      {phase === 'add' ? (
+      {phase === 'align' && align ? (
+        align.render(() => goPhase('review'))
+      ) : phase === 'add' ? (
         <AddToPlaylistView
           items={items} byKey={byKey} review={passes.review} have={passes.have} decisions={decisions} matches={matches}
           country={country} playlistName={playlistName} playlist={playlist} snapshot={snapshot} onSnapshot={onSnapshot}
@@ -383,13 +394,13 @@ export function Review({ items, country, prefs, autoplay, snapshot, onSnapshot, 
               <div className="rv-empty">
                 <h2>{phase === 'have' ? 'Nothing you already have' : 'No new songs to review'}</h2>
                 <p className="muted">{phase === 'have' ? 'None of the matched songs are in your playlist.' : 'Every song here is already in your playlist.'}</p>
-                {next && <button className="btn-accent" onClick={() => goPhase(next)}>Next: {next === 'have' ? 'Already have' : 'Add to playlist'} →</button>}
+                {next && next !== 'review' && <button className="btn-accent" onClick={() => goPhase(next)}>Next: {next === 'have' ? 'Already have' : 'Add to playlist'} →</button>}
               </div>
             )}
             <KeyLegendButton onOpen={() => setKeysOpen(true)} />
         </TriageSplit>
       )}
-      {keysOpen && <KeyHelp phase={phase} onClose={() => setKeysOpen(false)} />}
+      {keysOpen && phase !== 'align' && <KeyHelp phase={phase} onClose={() => setKeysOpen(false)} />}
       <LiveRegion text={announce} />
       <UndoToast toast={undo.toast} canUndo={undo.canUndo} onUndo={() => void undoLast()} onClose={undo.close} />
     </div>

@@ -8,6 +8,11 @@ import type { DupHit, ExportItem, ExportPlan } from './dedupe';
  */
 export type Phase = 'review' | 'have' | 'add';
 export const PHASES: Phase[] = ['review', 'have', 'add'];
+/**
+ * Where a session is, including "0 · Align playlist": playlist songs that
+ * need a call, shown before the review only while there are some.
+ */
+export type SessionPhase = Phase | 'align';
 export const PHASE_LABEL: Record<Phase, string> = { review: 'Review', have: 'Already have', add: 'Add to playlist' };
 
 /**
@@ -117,7 +122,7 @@ export interface RecordedBatch {
 export interface SessionState {
   /** Which set of songs this is (`sessionScope`): a session for other shows starts over. */
   scope?: string;
-  phase: Phase;
+  phase: SessionPhase;
   current: { review?: string; have?: string };
   /** The batch recorded with "Yes, mark as added": the session is done (undoable). */
   done?: RecordedBatch;
@@ -136,7 +141,7 @@ export function parseSession(raw: string | null, scope?: string): SessionState {
   try {
     const v = JSON.parse(raw) as Partial<SessionState>;
     if (scope !== undefined && v.scope !== scope) return EMPTY_SESSION;
-    const phase = PHASES.includes(v.phase as Phase) ? (v.phase as Phase) : 'review';
+    const phase: SessionPhase = PHASES.includes(v.phase as Phase) || v.phase === 'align' ? (v.phase as SessionPhase) : 'review';
     const str = (x: unknown) => (typeof x === 'string' && x ? x : undefined);
     const c = (v.current && typeof v.current === 'object' ? v.current : {}) as Record<string, unknown>;
     const current: SessionState['current'] = {};

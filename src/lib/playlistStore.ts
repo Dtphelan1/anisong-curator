@@ -11,7 +11,7 @@ import { subscribeThrottle, throttleUntil } from './itunes';
 import { loadKanjiReadings } from './kanji';
 import {
   appendAdds, computeStatus, idsOf, isManual, linkItem, needsLink, planImport, removeAdds, setManualLink, storeNameRows,
-  type AppAdd, type ImportEvent, type ImportPreview, type LinkHit, type LinkProgress, type LinkScope,
+  type AppAdd, type ImportEvent, type ImportPreview, type ItemLink, type LinkHit, type LinkProgress, type LinkScope,
   type PlaylistItem, type PlaylistMeta, type PlaylistStatus,
 } from './playlistLibrary';
 import { buildThemeIndex, exactKeys, type ThemeIndex } from './tailInference';
@@ -112,6 +112,8 @@ export interface PlaylistLibrary {
   /** Link in memory (for a preview, before saving). */
   linkPreview(items: PlaylistItem[], onProgress?: (p: LinkProgress) => void): Promise<PlaylistItem[]>;
   setLink(itemId: string, hit: LinkHit | null): Promise<void>;
+  /** Put a song's link back exactly as it was (undo of setLink). */
+  restoreLink(itemId: string, link: ItemLink | null): Promise<void>;
   /** "Yes, mark as added": append the batch. */
   appendAdds(adds: AppAdd[], batchId: string): Promise<void>;
   removeAdds(batchId: string): Promise<void>;
@@ -317,6 +319,13 @@ export function playlistStore(database: CuratorDB = defaultDb): PlaylistLibrary 
       await database.transaction('rw', database.playlistItems, async () => {
         const it = await database.playlistItems.get(itemId);
         if (it) await database.playlistItems.put(setManualLink(it, hit));
+      });
+    },
+
+    async restoreLink(itemId, link) {
+      await database.transaction('rw', database.playlistItems, async () => {
+        const it = await database.playlistItems.get(itemId);
+        if (it) await database.playlistItems.put({ ...it, link, anilistIds: idsOf(link) });
       });
     },
 

@@ -1,8 +1,8 @@
-import { PHASE_LABEL, PHASES, type Phase } from '../../lib/session';
+import { PHASE_LABEL, PHASES, type Phase, type SessionPhase } from '../../lib/session';
 import { PhaseTabs, TriageHeader } from '../triage/Header';
 
 interface HeaderProps {
-  phase: Phase;
+  phase: SessionPhase;
   showCount: number;
   songCount: number;
   /** This pass: decided, searched (matched or not), and total songs. */
@@ -21,7 +21,8 @@ interface HeaderProps {
 
 /** Session summary, progress, "Saved", and the button to the next phase. Settings live in the app header's ⚙. */
 export function ReviewHeader(p: HeaderProps) {
-  const next = p.phase === 'review'
+  const next = p.phase === 'align' ? 'Next: Review →'
+    : p.phase === 'review'
     ? p.haveCount > 0 ? `Next: Already have (${p.haveCount}) →` : 'Next: Add to playlist →'
     : p.phase === 'have' ? 'Next: Add to playlist →' : null;
   return (
@@ -29,7 +30,7 @@ export function ReviewHeader(p: HeaderProps) {
       progress={p.progress} barClass={p.phase === 'have' ? 'bar-have' : ''} throttleUntil={p.throttleUntil} onRetryNow={p.onRetryNow}>
       <span className="saved" title="Decisions and your place are saved in this browser">● Saved</span>
       {p.phase === 'have' && p.haveUndecided > 0 && <button className="btn-line" onClick={p.onSkipRest}>Skip the rest ({p.haveUndecided})</button>}
-      {next && <button className={p.passDone ? 'btn-accent' : 'btn-line'} onClick={p.onNext}>{next}</button>}
+      {next && <button className={p.passDone || p.phase === 'align' ? 'btn-accent' : 'btn-line'} onClick={p.onNext}>{next}</button>}
     </TriageHeader>
   );
 }
@@ -40,12 +41,12 @@ export function ReviewHeader(p: HeaderProps) {
  * in front, while playlist songs are waiting for a call.
  */
 export function PhaseBar({ phase, counts, finished, onPhase, align }: {
-  phase: Phase | 'align'; counts: Partial<Record<Phase, number>>; finished: Record<Phase, boolean>; onPhase: (p: Phase | 'align') => void;
+  phase: SessionPhase; counts: Partial<Record<Phase, number>>; finished: Record<Phase, boolean>; onPhase: (p: SessionPhase) => void;
   align?: { count: number; finished: boolean } | null;
 }) {
   const tabs = [
     ...(align ? [{ id: 'align', number: 0, label: 'Align playlist', count: align.count, finished: align.finished }] : []),
     ...PHASES.map((ph, i) => ({ id: ph, number: i + 1, label: PHASE_LABEL[ph], count: counts[ph], finished: finished[ph] })),
   ];
-  return <PhaseTabs tabs={tabs} current={phase} onPick={(id) => onPhase(id as Phase | 'align')} />;
+  return <PhaseTabs tabs={tabs} current={phase} onPick={(id) => onPhase(id as SessionPhase)} />;
 }

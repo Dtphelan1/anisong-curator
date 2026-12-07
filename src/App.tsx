@@ -13,14 +13,17 @@ import { oauthReturn, oauthToken } from './app/oauth';
 import { AppHeader, type Crumb } from './components/shell/AppHeader';
 import { SettingsPanel } from './components/settings/SettingsPanel';
 import { ago } from './components/settings/sections';
-import { SetupStepPage, Welcome } from './pages/Setup';
-import { PlaylistChip, PlaylistImport, PlaylistLinkStep, PlaylistPage, type PlaylistFilter } from './components/playlist';
-import type { LinkScope } from './lib/playlistLibrary';
+import { SetupDots, SetupStepPage, Welcome } from './pages/Setup';
+import { AlignView } from './components/align/AlignView';
+import { attentionItems } from './lib/linkReview';
+import { PlaylistChip, PlaylistImport, PlaylistPage, type PlaylistFilter } from './components/playlist';
 import { useCoverage, useLastShowSuggestion, usePlaylistLibrary, usePlaylistSnapshot } from './lib/usePlaylistLibrary';
 import { AnimePage } from './pages/AnimePage';
 import type { LookupState } from './components/anime/LookupFooter';
 import { Review } from './components/review/Review';
 import './components/shell/shell.css';
+
+const ALIGN_FOCUS_KEY = 'anisong-curator.alignFocus';
 
 /** Pre-router builds remembered the step here; read once to reopen a review. */
 const LEGACY_STEP_KEY = 'anisong-curator.step';
@@ -65,12 +68,23 @@ export function App() {
 
   /* ---------------- session state ---------------- */
   const snapshot = usePlaylistSnapshot();
-  const { status: playlist } = usePlaylistLibrary();
+  const { status: playlist, items: playlistItems } = usePlaylistLibrary();
+  /** Playlist songs waiting for a call: phase 0 of a review session while there are some. */
+  const alignPending = useMemo(() => attentionItems(playlistItems).length, [playlistItems]);
   const suggestion = useLastShowSuggestion(anilist.shows);
   const coverage = useCoverage();
   const [playlistFilter, setPlaylistFilter] = useState<PlaylistFilter>('all');
-  /** Settings › Playlist's linking step: after a re-sync (its new songs), or "Link songs…" (all). */
-  const [linkView, setLinkView] = useState<{ focus: string[] | null; scope: LinkScope } | null>(null);
+  /** A re-sync's new songs, for #/align/new (kept for a reload); and where Align's Back goes. */
+  const [alignFocus, setAlignFocus] = useState<string[] | null>(() => {
+    try { const v = sessionStorage.getItem(ALIGN_FOCUS_KEY); return v ? (JSON.parse(v) as string[]) : null; } catch { return null; }
+  });
+  const alignReturn = useRef<Route['page']>({ name: 'anime' });
+  const openAlign = (focus: string[] | null) => {
+    setAlignFocus(focus);
+    try { if (focus) sessionStorage.setItem(ALIGN_FOCUS_KEY, JSON.stringify(focus)); else sessionStorage.removeItem(ALIGN_FOCUS_KEY); } catch { /* private mode */ }
+    if (page.name !== 'align') alignReturn.current = page;
+    navigate({ page: { name: 'align', only: focus ? 'new' : null }, settings: null });
+  };
   const [lookup, setLookup] = useState<LookupState | null>(null);
   /** Bumped to cancel a lookup: results from an older run are ignored. */
   const lookupRun = useRef(0);
@@ -158,19 +172,11 @@ export function App() {
             {!playlist.ordered && <span className="muted"> · in import order</span>}
           </span>
           <button className="btn-line" onClick={() => { setPlaylistFilter('all'); navigate({ page: { name: 'playlist' }, settings: null }); }}>Open playlist</button>
-          {!linkView && <button className="btn-line" onClick={() => setLinkView({ focus: null, scope: 'unlinked' })}>Link songs…</button>}
+          <button className="btn-line" onClick={() => openAlign(null)}>Link songs…</button>
         </div>
       )}
-      {linkView ? (
-        <>
-          <div className="eyebrow">Link {linkView.focus ? 'the new songs' : 'your playlist'} to your shows</div>
-          <PlaylistLinkStep key={linkView.focus ? 'new' : 'all'} variant="settings" shows={anilist.shows} country={settings.country}
-            focus={linkView.focus} scope={linkView.scope} onDone={() => setLinkView(null)} />
-        </>
-      ) : (
-        <PlaylistImport variant="settings" shows={anilist.shows} playlistName={settings.playlistName}
-          onDone={({ addedIds }) => { if (addedIds.length) setLinkView({ focus: addedIds, scope: 'new' }); }} />
-      )}
+      <PlaylistImport variant="settings" shows={anilist.shows} playlistName={settings.playlistName}
+        onDone={({ addedIds }) => { if (addedIds.length) openAlign(addedIds); }} />
     </div>
   );
 
@@ -217,6 +223,19 @@ export function App() {
   let body: React.ReactNode;
   if (page.name === 'welcome') {
     body = <Welcome onStart={() => { update((s) => ({ onboarding: { ...s.onboarding, startedAt: s.onboarding.startedAt ?? Date.now() } })); navigate({ page: { name: 'setup', step: nextSetupStep(settings.onboarding) ?? 'anilist' } }); }} onSettings={() => openSettings()} />;
+  } else if (page.name === 'setup' && page.step === 'link') {
+    body = (
+      <AlignView variant="setup" shows={anilist.shows} country={settings.country}
+        autoplay={settings.autoplay} onAutoplay={(autoplay) => update({ autoplay })}
+        top={(
+          <div className="align-top">
+            <SetupDots step="link" settings={settings} />
+            <h1 className="align-top-title">Link your playlist to your shows</h1>
+          </div>
+        )}
+        onBack={() => navigate({ page: { name: 'setup', step: 'playlist' } })}
+        onDone={() => markStep('link', 'done')} onSkip={() => markStep('link', 'skipped')} />
+    );
   } else if (page.name === 'setup') {
     const i = SETUP_STEPS.indexOf(page.step);
     body = (
@@ -226,11 +245,7 @@ export function App() {
           <PlaylistImport variant="setup" shows={anilist.shows} playlistName={settings.playlistName}
             onDone={() => markStep('playlist', 'done')} onSkip={() => markStep('playlist', 'skipped')} />
         )}
-        linkSlot={(
-          <PlaylistLinkStep variant="setup" shows={anilist.shows} country={settings.country}
-            onDone={() => markStep('link', 'done')} onSkip={() => markStep('link', 'skipped')} />
-        )}
-        ownActions={(page.step === 'playlist' && !playlist?.rowCount) || page.step === 'link'}
+        ownActions={page.step === 'playlist' && !playlist?.rowCount}
         onStep={(state) => markStep(page.step, state)}
         onBack={() => navigate({ page: i > 0 ? { name: 'setup', step: SETUP_STEPS[i - 1]! } : { name: 'welcome' } })}
       />
@@ -244,9 +259,25 @@ export function App() {
           onAdded={onAdded} onAddedUndone={(prevBound, prevSelection) => update({ boundId: prevBound, selection: (prevSelection as Selection | undefined) ?? selectNewer() })}
           onBack={() => { setLookup(null); navigate({ page: { name: 'anime' } }); }}
           onNewSession={() => { setLookup(null); navigate({ page: { name: 'anime' } }); }}
+          align={{
+            count: alignPending,
+            render: (onDone) => (
+              <AlignView variant="session" shows={anilist.shows} country={settings.country}
+                autoplay={settings.autoplay} onAutoplay={(autoplay) => update({ autoplay })} onDone={onDone} />
+            ),
+          }}
         />
       )
       : <p className="muted resuming">{candidates.length ? 'Restoring your review…' : 'Nothing to review yet: pick some anime first.'}</p>;
+  } else if (page.name === 'align') {
+    const focus = page.only === 'new' ? alignFocus : null;
+    const back = () => navigate({ page: alignReturn.current, settings: null });
+    body = (
+      <AlignView key={page.only ?? 'all'} variant="settings" shows={anilist.shows} country={settings.country}
+        focus={focus} scope={focus ? 'new' : 'unlinked'}
+        autoplay={settings.autoplay} onAutoplay={(autoplay) => update({ autoplay })}
+        onBack={back} onDone={back} />
+    );
   } else if (page.name === 'playlist') {
     body = (
       <main className="page-pad">
@@ -297,8 +328,10 @@ export function App() {
   }
 
   const onboarding = page.name === 'welcome' || page.name === 'setup';
+  /** Triage views fill the window under the header: the review, and the playlist alignment. */
+  const fullHeight = page.name === 'review' || page.name === 'align' || (page.name === 'setup' && page.step === 'link');
   return (
-    <div className={`shell ${page.name === 'review' ? 'shell-full' : ''} ${onboarding ? 'shell-setup' : ''}`}>
+    <div className={`shell ${fullHeight ? 'shell-full' : ''} ${onboarding ? 'shell-setup' : ''}`}>
       {header}
       {body}
       {settingsPanel}

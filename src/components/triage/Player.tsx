@@ -8,6 +8,13 @@ interface Props {
   url: string | null | undefined;
   autoplay: boolean;
   onAutoplay: (on: boolean) => void;
+  /**
+   * On demand: no URL yet, but ▶ (or space) can ask for one (a playlist
+   * song's preview is looked up when wanted). It plays once it arrives.
+   */
+  onLoad?: () => void;
+  /** Shown instead of "No preview" while there's no URL, e.g. "Finding the preview…". */
+  emptyText?: string;
 }
 
 /**
@@ -15,12 +22,14 @@ interface Props {
  * Autoplay switch. One real <audio> element; it and the candidate sampler
  * never play at once (`claim`).
  */
-export function Player({ audioRef, url, autoplay, onAutoplay }: Props) {
+export function Player({ audioRef, url, autoplay, onAutoplay, onLoad, emptyText }: Props) {
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const autoplayRef = useRef(autoplay);
   autoplayRef.current = autoplay;
+  /** ▶ was pressed before the URL was known: play it when it arrives. */
+  const wantPlay = useRef(false);
 
   useEffect(() => {
     const el = audioRef.current;
@@ -41,11 +50,13 @@ export function Player({ audioRef, url, autoplay, onAutoplay }: Props) {
     setTime(0); setDuration(0);
     if (!url) { el.removeAttribute('src'); el.load(); return; }
     el.src = url;
-    if (autoplayRef.current) el.play().catch(() => { /* blocked until the first interaction */ });
+    if (autoplayRef.current || wantPlay.current) el.play().catch(() => { /* blocked until the first interaction */ });
+    wantPlay.current = false;
   }, [url, audioRef]);
 
   const toggle = () => {
     const el = audioRef.current;
+    if (!url && onLoad) { wantPlay.current = true; onLoad(); return; }
     if (!el || !url) return;
     if (el.paused) el.play().catch(() => {}); else el.pause();
   };
@@ -60,13 +71,13 @@ export function Player({ audioRef, url, autoplay, onAutoplay }: Props) {
   return (
     <section className="player" aria-label="Preview">
       <audio ref={audioRef} preload="none" />
-      <button className="play" onClick={toggle} disabled={!url} aria-label={playing ? 'Pause preview' : 'Play preview'} title="Play / pause (space)">
+      <button className="play" onClick={toggle} disabled={!url && !onLoad} aria-label={playing ? 'Pause preview' : 'Play preview'} title="Play / pause (space)">
         {playing ? <span className="pause-glyph" aria-hidden="true" /> : <span className="play-glyph" aria-hidden="true" />}
       </button>
       <div className="progress-wrap">
         <div className="progress" onClick={seek} role="presentation"><span style={{ width: `${pct}%` }} /></div>
         <div className="progress-times">
-          <span>{url ? mmss(time * 1000) || '0:00' : 'No preview'}</span>
+          <span>{url ? mmss(time * 1000) || '0:00' : emptyText ?? 'No preview'}</span>
           <span>{url ? `${mmss(duration * 1000) || '0:30'} preview` : ''}</span>
         </div>
       </div>
