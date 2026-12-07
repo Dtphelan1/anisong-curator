@@ -123,7 +123,7 @@ linked to its show and OP/ED.
 - [x] **Wire-up** in the app shell: the header chip, the page's route,
   Settings → Playlist, setup's playlist step, and "suggest last show" in the
   anime page's quick start.
-- [ ] *(Optional)* ▶ preview on a playlist row (one iTunes lookup, on demand).
+- [x] *(Optional)* ▶ preview on a playlist row (one iTunes lookup, on demand).
 
 ## Link your playlist ✅
 Linking used to happen silently inside the import. It's now its own point of
