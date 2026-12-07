@@ -93,7 +93,6 @@ export function AlignCard(p: Props) {
         </DecideButton>
         <span className="decide-sep narrow-hide" aria-hidden="true" />
         <DecideButton className="btn-quiet" pressed={p.status === 'later'} onClick={p.onLater} keyHint="3">Later</DecideButton>
-        <DecideButton className="btn-quiet narrow-hide" pressed={p.picking} onClick={p.onPicking} keyHint="C">Pick another…</DecideButton>
         {note && <span className="decided muted narrow-hide">{note} · <button className="link" onClick={p.onUndo}>Undo</button></span>}
       </DecisionBar>
 
